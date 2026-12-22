@@ -60,6 +60,7 @@ mark{background:var(--mark);color:inherit;padding:1px 0;border-radius:2px}
 .trail .gap{color:var(--red);font-size:14px;font-weight:700;padding:8px 0}
 .trail .memo:first-child{border-top:0}
 section+section{margin-top:44px}
+#today{background:var(--soft);border-radius:12px;padding:14px 18px 16px;margin-bottom:22px}#today h2{font-size:18px}#today .memo{border-top:0;padding:8px 0}#today .memo+.memo{border-top:1px solid var(--line)}#today p{margin-bottom:8px}#reply{flex-wrap:nowrap;font-weight:700}
 .empty{padding:24px 0;max-width:36em}.empty button{margin-top:12px}
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(640px,100vw);max-width:none;height:100%;max-height:none;margin:0 0 0 auto}
 dialog::backdrop{background:#0008}
@@ -84,6 +85,7 @@ audio{width:100%}
 <button id="openset">設定</button></header>
 <div id="page">
 <div id="pad">
+<div id="reply" class="row" hidden><span id="replyto" class="grow"></span><button class="text" data-act="noreply">やめる</button></div>
 <textarea id="draft" aria-label="メモ" placeholder="思いついたまま、どうぞ"></textarea>
 <div id="shots" class="shots"></div>
 <p id="voice" class="sub" role="status"></p>
@@ -230,11 +232,22 @@ const emptyHtml=`<div class="empty"><h2>まだメモがありません</h2><p cl
 function listHtml(){const q=query.trim().toLowerCase(),re=q?rx(q):null,r=memos.filter(m=>(filter==='all'||tenseOf(m)===filter)&&(!q||[m.text,...m.notes.map(n=>n.text)].join('\n').toLowerCase().includes(q)));
   let d='',h='';for(const m of r.slice(0,limit)){const x=day(m.created);if(x!==d)h+=`<p class="day">${d=x}</p>`;h+=memoBtn(m,re)}
   return(h||'<p class="empty sub">あてはまるメモはありません</p>')+(r.length>limit?'<button data-act="more">もっと見る</button>':'')}
+/* ---- 今日の1枚 ---- */
+const today=()=>new Date().toLocaleDateString('sv');
+// 1日1枚。最近出したものは避け、節目の日や、最近また考えている話題のメモを選びやすくする
+function pickToday(skip=[]){const now=Date.now(),seen=pref.get('seen',{}),fresh=new Set(memos.filter(m=>now-m.created<7*DAY).flatMap(m=>[...net.R.get(m.id).w.keys(),...net.R.get(m.id).th])),c=memos.filter(m=>m.text&&now-m.created>=7*DAY&&!skip.includes(m.id));
+  const sc=m=>{const d=(now-m.created)/DAY,R=net.R.get(m.id),ago=seen[m.id]?(now-seen[m.id])/DAY:999;return Math.random()+(ago<30?-6+ago/10:0)+([7,30,90,180,365,730].some(x=>Math.abs(d-x)<Math.max(1,x*.03))?1:0)+Math.min(1,[...R.w.keys(),...R.th].filter(k=>fresh.has(k)).length*.4)+(R.mood?.3:0)};
+  return c.map(m=>[sc(m),m]).sort((a,b)=>b[0]-a[0])[0]?.[1]}
+function setToday(m,skip=[]){const t={d:today(),id:m.id,skip};pref.set('today',t);const s=pref.get('seen',{});s[m.id]=Date.now();for(const k in s)if(!by(k))delete s[k];pref.set('seen',s);return t}
+function getToday(){let t=pref.get('today',null);if(t?.d===today()&&(t.off||by(t.id)))return t;const m=pickToday();return m?setToday(m):null}
+function todayHtml(){const t=getToday();if(!t)return'<p class="sub">書いて1週間たったメモが、「今日の1枚」としてここに出てきます。</p>';if(t.off)return'';
+  const m=by(t.id),a=t.reply&&by(t.reply);return`<section id="today"><h2>今日の1枚</h2><button class="memo" data-open="${esc(m.id)}"><span class="meta"><span>${span(Date.now()-m.created)}前</span>${bookOf(m)?`<span>${esc(cite(m))}</span>`:''}${m.sample?'<span>見本</span>':''}</span><span class="body">${esc(m.text)}</span></button>${a?`<button class="memo" data-open="${esc(a.id)}"><span class="meta"><b>いまの自分</b></span><span class="body">${esc(a.text)||'（写真・音声）'}</span></button>`:`<p><strong>${m.quote?'今読むと、どう思う？':'今はどう思う？'}</strong></p><div class="row"><button class="main" data-reply="${esc(m.id)}">書いてみる</button><button data-act="other">ほかの1枚</button><button class="text" data-act="off">今日はいい</button></div>`}</section>`}
+function other(){const t=getToday();if(!t)return;let skip=[...(t.skip||[]),t.id],m=pickToday(skip);if(!m){skip=[t.id];m=pickToday(skip)}if(!m){toast('ほかに1週間より前のメモがありません');return}setToday(m,skip);draw()}
 let limit=80;
 function drawList(m){if(!memos.length){m.innerHTML=emptyHtml;return}
   const last=pref.get('backup',0),un=memos.filter(x=>!x.sample&&x.updated>last).length;
-  m.innerHTML=`<div class="tools"><input id="q" type="search" placeholder="メモをさがす" aria-label="メモをさがす" value="${esc(query)}"><div class="seg">${Object.entries({all:'すべて',...TENSE}).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${v}</button>`).join('')}</div></div>${un>=20?`<p class="sub">${un}件がまだバックアップされていません。<button class="text" data-act="backup">書き出す</button></p>`:''}<div id="list">${listHtml()}</div>`;
-  $('q').oninput=e=>{query=e.target.value;limit=80;$('list').innerHTML=listHtml();paint($('list'))}}
+  m.innerHTML=`<div class="tools"><input id="q" type="search" placeholder="メモをさがす" aria-label="メモをさがす" value="${esc(query)}"><div class="seg">${Object.entries({all:'すべて',...TENSE}).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${v}</button>`).join('')}</div></div>${un>=20?`<p class="sub">${un}件がまだバックアップされていません。<button class="text" data-act="backup">書き出す</button></p>`:''}<div id="list">${listHtml()}</div>`;if(filter==='all'&&!query)m.insertAdjacentHTML('afterbegin',todayHtml());
+  $('q').oninput=e=>{query=e.target.value;limit=80;if($('today'))$('today').hidden=!!query;$('list').innerHTML=listHtml();paint($('list'))}}
 function pairHtml(p,ok){const[a,b]=[by(p.a),by(p.b)].sort((x,y)=>x.created-y.created),t=ok?null:p.shared[0]||'#'+p.themes[0],re=t&&topicRe(t),c=m=>`<button data-open="${esc(m.id)}"><span class="sub">${stamp(m.created)} ${esc(cite(m))}</span><span>${hl(snip(m.text,re,90)||'（写真・音声）',re)}</span></button>`;
   return`<div class="pair"><p class="why">${ok?esc(p.note||p.why||p.kind):esc(p.why)}</p><div class="two">${c(a)}${c(b)}</div><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button class="main" data-yes="${esc(p.key)}">つなげる</button><button data-no="${esc(p.key)}">ちがう</button>`}</div></div>`}
 function drawLinks(m){if(memos.length<2){m.innerHTML=memos.length?head('つながり','メモが2件以上になると、つながりをさがします。'):emptyHtml;return}
@@ -327,11 +340,12 @@ async function save(){if($('save').disabled)return;await stopVoice();if(pickOpen
   const bl=[...shots,...audios].map(s=>({id:s.id,blob:s.blob}));$('save').disabled=true;
   try{if(bl.length)await write('blobs',bl);if(nb)await write('books',[nb]);await write('memos',[m])}catch(e){$('save').disabled=false;toast('保存できませんでした。入力はそのまま残しています');return}
   if(nb&&!books.includes(nb))books.push(nb);memos.push(m);draft.placeholder=PH;if(bid){drawPick(bid);$('bq').checked=false}shots.forEach(s=>s.memo=m.id);
-  if(replyTo&&by(replyTo)){const l={id:pairKey(replyTo,m.id),a:replyTo,b:m.id,state:'ok',kind:'つづき',why:'前のメモに、いまの自分から',note:'',created:now};links.push(l);await put('links',l)}
-  replyTo=null;shots=[];audios=[];usedVoice=false;draft.value='';keep();drawShots();$('voice').textContent='';refresh();draw();
+  if(replyTo&&by(replyTo)){const l={id:pairKey(replyTo,m.id),a:replyTo,b:m.id,state:'ok',kind:'つづき',why:'前のメモに、いまの自分から',note:'',created:now};links.push(l);await put('links',l);const t=pref.get('today',null);if(t?.d===today()&&t.id===replyTo)pref.set('today',{...t,reply:m.id})}
+  setReply(null);shots=[];audios=[];usedVoice=false;draft.value='';keep();drawShots();$('voice').textContent='';refresh();draw();
   const p=suggestions().find(p=>p.a===m.id||p.b===m.id);p?toast('残しました。つながりそうなメモがあります','見る',()=>openMemo(m.id)):toast('残しました');draft.focus();navigator.storage?.persist?.()}
 $('save').onclick=save;draft.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')save()};
-function reply(id){closeDlg();show('write');replyTo=id;$('voice').textContent=`「${by(id).text.slice(0,24)}」に、いま思うこと`;draft.focus()}
+function reply(id){closeDlg();show('write');setReply(id);draft.focus()}
+function setReply(id){replyTo=id;const m=id&&by(id);$('reply').hidden=!m;$('replyto').textContent=m?`「${m.text.length>24?m.text.slice(0,24)+'…':m.text}」に、いま思うこと`:''}
 
 /* ---- 写真 → 文字（端末の中だけで処理） ---- */
 const bytes=id=>Uint8Array.from(atob($(id).textContent.trim()),c=>c.charCodeAt(0)),ocr={};let onProg=null;
@@ -412,7 +426,7 @@ async function remove(ids){const g=memos.filter(m=>ids.includes(m.id)),gl=links.
 
 /* ---- 操作 ---- */
 const redraw=()=>{refresh();cur&&openMemo(cur);draw()};
-const act={sample,more(){limit+=80;draw();},backup,close:closeDlg,back(){openMemo($('dlg').dataset.back)},edit:editMemo,del:()=>remove([cur]),pick:picker,
+const act={other,off(){pref.set('today',{d:today(),off:1});draw();toast('また明日')},noreply(){setReply(null)},sample,more(){limit+=80;draw();},backup,close:closeDlg,back(){openMemo($('dlg').dataset.back)},edit:editMemo,del:()=>remove([cur]),pick:picker,
   unsel(){sel=null;$('notefor').textContent='全体にメモをつける';$('unsel').hidden=true},
   async note(){const t=$('note').value.trim(),m=by(cur);if(!t){$('note').focus();return}m.notes.push({id:uid(),quote:sel?.quote||'',start:sel?sel.start:-1,text:t,created:Date.now()});m.updated=Date.now();await put('memos',m);const y=$('dlg').scrollTop;redraw();$('dlg').scrollTop=y},
   async saveedit(){const m=by(cur);await setText(m,$('et').value.trim());const d=new Date($('ed').value).getTime();if(Number.isFinite(d)&&Math.abs(d-m.created)>=6e4)m.created=d;m.book=$('eb').value||null;m.page=m.book?$('ep').value.trim():'';m.quote=!!m.book&&$('eq').checked;m.updated=Date.now();await put('memos',m);redraw()},
@@ -433,7 +447,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,mar
   else if(d.re){const s=shots.find(s=>s.id===d.re);readShot(s,s.lang==='jpn'?'jpn_vert':'jpn')}
   else if(d.rm){shots=shots.filter(s=>s.id!==d.rm);drawShots();keep()}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('g[data-open]')){e.preventDefault();openMemo(e.target.dataset.open)}});
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==='link'&&memos.length>1&&!$('dlg').open)drawMap(suggestions(),links.filter(l=>l.state==='ok'&&by(l.a)&&by(l.b)))},200)});
+let rz;document.addEventListener('visibilitychange',()=>{const t=pref.get('today',null);if(!document.hidden&&db&&tab==='write'&&!$('dlg').open&&!query&&t&&t.d!==today())draw()});
+addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==='link'&&memos.length>1&&!$('dlg').open)drawMap(suggestions(),links.filter(l=>l.state==='ok'&&by(l.a)&&by(l.b)))},200)});
 (async()=>{draft.value=pref.get('draft','');keep();try{db=await openDb();memos=await all('memos');links=await all('links');books=await all('books')}catch(e){$('main').innerHTML='<div class="empty"><h2>保存場所を開けません</h2><p>プライベートモードをやめるか、ChromeかEdgeで開いてください。いまはメモを残せません。</p></div>';$('save').hidden=true;return}
   refresh();drawPick();show('write');draft.focus();if(location.protocol==='https:'&&navigator.serviceWorker)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
 </script>
