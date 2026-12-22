@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>あたまのメモ</title>
+<!--HEAD-->
+<style>/*CSS*/</style></head>
+<body>
+<header><h1>あたまのメモ</h1>
+<nav><button id="t-write" data-tab="write">書く</button><button id="t-book" data-tab="book">本</button><button id="t-link" data-tab="link">つながり</button><button id="t-trace" data-tab="trace">たどる</button></nav>
+<button id="openset">設定</button></header>
+<div id="page">
+<div id="pad">
+<textarea id="draft" aria-label="メモ" placeholder="思いついたまま、どうぞ"></textarea>
+<div id="shots" class="shots"></div>
+<p id="voice" class="sub" role="status"></p>
+<div id="bookrow" hidden><div class="row"><select id="bk" aria-label="どの本か"></select><input id="bt" aria-label="本の名前" placeholder="本の名前"><input id="bp" inputmode="numeric" aria-label="ページ" placeholder="ページ"></div><label class="check"><input type="checkbox" id="bq">本に書いてあった言葉</label></div>
+<div class="row"><button id="mic">話す</button><button id="pic">写真から</button><button id="frombook" aria-pressed="false">本から</button><input id="file" type="file" accept="image/*" multiple hidden><span class="grow"></span><button id="save" class="main">残す</button></div>
+</div>
+<main id="main"></main></div>
+<dialog id="dlg" aria-label="くわしく"></dialog>
+<div id="toast" role="status" hidden></div>
+<!--DATA-->
+<script>/*APP*/</script>
+</body></html>
