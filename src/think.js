@@ -41,8 +41,8 @@ function mood(t){let s=0;
   return Math.sign(s)}
 function tense(t){const f=hits(t,FUT).length,p=hits(t,PAST).length;return f>p?'future':p>f?'past':'now'}
 function read(m){
-  const t=[m.text,...m.notes.map(n=>n.text)].join('\n'),w=words(t),th=Object.keys(THEMES).filter(k=>THEMES[k].test(t));
-  return{w,th,mood:m.quote?0:mood(m.text),tense:tense(m.text)}
+  const own=m.train?m.text.replace(LABEL,''):m.text,t=[own,...m.notes.map(n=>n.text)].join('\n'),w=words(t),th=Object.keys(THEMES).filter(k=>THEMES[k].test(t));
+  return{w,th,mood:m.quote?0:mood(own),tense:tense(own)}
 }
 const DAY=864e5,span=ms=>{const d=Math.round(ms/DAY);return d<1?'同じ日':d<14?d+'日':d<60?Math.round(d/7)+'週間':d<365?Math.round(d/30)+'か月':(d/365).toFixed(1).replace('.0','')+'年'};
 // 文のうち、その言葉が出てくるあたりを切り出す
