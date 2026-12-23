@@ -59,6 +59,11 @@ mark{background:var(--mark);color:inherit;padding:1px 0;border-radius:2px}
 .trail{border-left:3px solid var(--red);margin:16px 0 0 6px;padding-left:20px}
 .trail .gap{color:var(--red);font-size:14px;font-weight:700;padding:8px 0}
 .trail .memo:first-child{border-top:0}
+body:has(#givebar) #toast{bottom:84px}
+#givebar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 0;z-index:1}
+.memo[data-give]{padding-left:40px;position:relative}.memo[data-give]::before{content:"";position:absolute;left:6px;top:16px;width:22px;height:22px;border:2px solid var(--sub);border-radius:6px}
+.memo[data-give][aria-pressed=true]{background:var(--soft)}.memo[data-give][aria-pressed=true]::before{content:"✓";background:var(--btn);border-color:var(--btn);color:var(--btnink);font-weight:700;line-height:18px;text-align:center}
+.train{display:grid;gap:16px;max-width:680px}.train label{font-weight:700}.train textarea{resize:none;overflow:hidden}
 section+section{margin-top:44px}
 #today{background:var(--soft);border-radius:12px;padding:14px 18px 16px;margin-bottom:22px}#today h2{font-size:18px}#today .memo{border-top:0;padding:8px 0}#today .memo+.memo{border-top:1px solid var(--line)}#today p{margin-bottom:8px}#reply{flex-wrap:nowrap;font-weight:700}
 a{color:var(--red)}#found:not(:empty){background:var(--soft);border-radius:12px;padding:12px 16px;margin-top:12px}
@@ -78,11 +83,11 @@ dialog .in{padding:18px 20px 120px;display:grid;gap:26px}dialog .in>*{display:gr
 details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 audio{width:100%}
 @media(min-width:980px){.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);height:calc(100% - 56px)}.split #pad{padding-top:28px;overflow:auto}.split #pad textarea{min-height:46vh}.split main{overflow:auto;padding-bottom:40px}.wide main{max-width:1100px;margin:auto}}
-@media(max-width:640px){header{flex-wrap:wrap}header h1{font-size:16px}nav{order:3;width:100%}nav button{flex:1;padding:4px}#pad textarea{min-height:150px;font-size:20px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){header{flex-wrap:wrap}header h1{font-size:16px}nav{order:3;width:100%}nav{gap:0}nav button{flex:1;padding:4px 0;font-size:14px}#pad textarea{min-height:150px;font-size:20px}.two{grid-template-columns:minmax(0,1fr)}}
 </style></head>
 <body>
 <header><h1>あたまのメモ</h1>
-<nav><button id="t-write" data-tab="write">書く</button><button id="t-book" data-tab="book">本</button><button id="t-link" data-tab="link">つながり</button><button id="t-trace" data-tab="trace">たどる</button></nav>
+<nav><button id="t-write" data-tab="write">書く</button><button id="t-book" data-tab="book">本</button><button id="t-think" data-tab="think">考える</button><button id="t-link" data-tab="link">つながり</button><button id="t-trace" data-tab="trace">たどる</button></nav>
 <button id="openset">設定</button></header>
 <div id="page">
 <div id="pad">
@@ -148,8 +153,8 @@ function mood(t){let s=0;
   return Math.sign(s)}
 function tense(t){const f=hits(t,FUT).length,p=hits(t,PAST).length;return f>p?'future':p>f?'past':'now'}
 function read(m){
-  const t=[m.text,...m.notes.map(n=>n.text)].join('\n'),w=words(t),th=Object.keys(THEMES).filter(k=>THEMES[k].test(t));
-  return{w,th,mood:m.quote?0:mood(m.text),tense:tense(m.text)}
+  const own=m.train?m.text.replace(LABEL,''):m.text,t=[own,...m.notes.map(n=>n.text)].join('\n'),w=words(t),th=Object.keys(THEMES).filter(k=>THEMES[k].test(t));
+  return{w,th,mood:m.quote?0:mood(own),tense:tense(own)}
 }
 const DAY=864e5,span=ms=>{const d=Math.round(ms/DAY);return d<1?'同じ日':d<14?d+'日':d<60?Math.round(d/7)+'週間':d<365?Math.round(d/30)+'か月':(d/365).toFixed(1).replace('.0','')+'年'};
 // 文のうち、その言葉が出てくるあたりを切り出す
@@ -232,6 +237,54 @@ async function lookupBook(p){let failed=false;const go=async f=>{try{return awai
   if(!r.length&&p.q)r=await go(()=>gBooks(p.q));
   return{list:r.map(b=>({...b,url:p.url})),failed}}
 
+// 思考トレーニング：問いやズレを、順番に考えて1件のメモとして残す。選んだメモだけをAIに渡す
+const TRAIN={
+q:{name:'問いを考える',lead:'答えを調べる前に、まず自分の頭で考えます。',f:[
+['問い','今日の問いを貼る（ニュースごと貼っても、問いだけ取り出します）'],
+['自分の答え','まず言い切る。あとで変えてもいい'],
+['そう考えた理由','数字や、自分が見たことは入っている？'],
+['答えがまちがっているとしたら','どこが崩れると、答えが変わる？'],
+['次に確かめること','だれに聞く？ 何を調べる？ ひとつだけ']]},
+gap:{name:'予想とのズレを考える',lead:'外れたことより、なぜそう見たのかを残します。',f:[
+['予想と実際','予想は〇〇、実際は〇〇。記録を貼ってもOK'],
+['なぜそう予想した？','そのとき見ていたもの、決め手にしたもの'],
+['ズレた原因','見落とし？ 思いこみ？ 知らなかった？'],
+['次はどう見る','次に同じ場面が来たら、最初に確認すること']]}};
+const LABEL=/^【[^】\n]*】$/gm; // 見出しは自分の言葉ではないので、つながりの計算から外す
+// ニュース全文を貼ったときは、最後の「今日の問い」の見出しより後ろだけを使う
+function pickQuestion(t){const m=[...t.matchAll(/^[^\n一-龠ぁ-んァ-ヴ]*今日の問い(?=[\s*】」：:]|$)[*】」：:\s]*/gm)].at(-1);return m?t.slice(m.index+m[0].length).replace(/\*\*/g,'').trim()||t:t}
+let train=null;
+const trainState=()=>train??={mode:'q',q:[],gap:[],...pref.get('train',{})};
+const trainReady=()=>{const s=trainState();return s[s.mode].some((v,i)=>i&&v?.trim())};
+function drawTrain(m){const s=trainState(),T=TRAIN[s.mode],done=memos.filter(x=>x.train);
+  m.innerHTML=`<section class="train">${head('考える',T.lead)}<div class="seg" role="group" aria-label="何を考えるか">${Object.entries(TRAIN).map(([k,v])=>`<button data-train="${k}" aria-pressed="${s.mode===k}">${v.name}</button>`).join('')}</div>
+  ${T.f.map(([l,p],i)=>`<div><label for="tr-${i}">${l}</label><textarea id="tr-${i}" rows="${i?3:2}" placeholder="${p}">${esc(s[s.mode][i]||'')}</textarea></div>`).join('')}
+  <div class="row"><span class="sub grow">全部うめなくても残せます。書きかけは消えません。</span><button id="trsave" class="main" data-act="trainsave"${trainReady()?'':' disabled'}>残す</button></div></section>
+  <section>${head('これまでに考えたこと')}${done.slice(0,30).map(x=>memoBtn(x,null,1)).join('')||'<p class="empty sub">残すと、ここに並びます。ふつうのメモと同じように、つながりやバックアップにも入ります。</p>'}</section>`;
+  T.f.forEach((_,i)=>{const e=$('tr-'+i),fit=()=>{e.style.height='auto';e.style.height=e.scrollHeight+3+'px'};fit();
+    e.oninput=()=>{s[s.mode][i]=e.value;pref.set('train',s);$('trsave').disabled=!trainReady();fit()};
+    if(!i&&s.mode==='q')e.onpaste=ev=>{const t=ev.clipboardData?.getData('text/plain')||'',q=pickQuestion(t);if(q===t)return;ev.preventDefault();e.setRangeText(q,e.selectionStart,e.selectionEnd,'end');e.oninput()}})}
+// 書きかけの答えがあれば、別の問いと混ざらないよう先にメモとして残す
+async function setTrainQuestion(t){const s=trainState();s.mode='q';show('think');if(s.q[0]?.trim()===t)return;if(trainReady()){await saveTrain();if(trainReady())return;toast('書きかけの考えをメモに残して、新しい問いを入れました')}s.q[0]=t;pref.set('train',s);draw()}
+async function saveTrain(){if(!trainReady())return;const s=trainState(),k=s.mode,now=Date.now();$('trsave').disabled=true;
+  const text=TRAIN[k].f.map(([l],i)=>s[k][i]?.trim()&&`【${l}】\n${s[k][i].trim()}`).filter(Boolean).join('\n\n');
+  const m={id:uid(),text,train:k,created:now,updated:now,tense:null,book:null,page:'',quote:false,photos:[],audio:[],notes:[],history:[],src:['考える']};
+  try{await write('memos',[m])}catch{$('trsave').disabled=false;toast('保存できませんでした。入力はそのまま残しています');return}
+  memos.push(m);s[k]=[];pref.set('train',s);refresh();draw();$('page').scrollIntoView();toast('残しました','Claudeに渡す',()=>openGive([m.id]));navigator.storage?.persist?.()}
+
+/* ---- 選んだメモだけをClaudeに渡す ---- */
+const GIVE='以下は、私が選んだメモです。遠慮なくツッコんでください。\n1. 根拠が弱いところ、見落としているところ\n2. 反対の立場から見ると、どう言えるか\n3. 次に考えるとよい問いをひとつ\nメモの言葉を引用しながら、推測は推測と書いてください。\n\n';
+let giving=false;const picked=new Set();
+const pickedIds=()=>[...picked].filter(by);
+const giveBar=()=>{const n=pickedIds().length;return`<span class="grow">${n?n+'件を選んでいます':'渡すメモを選んでください'}</span><button data-act="giveoff">やめる</button><button class="main" data-act="give"${n?'':' disabled'}>Claudeに渡す</button>`};
+function setGiving(on){giving=on;picked.clear();draw()}
+function togglePick(b){const id=b.dataset.give;picked.has(id)?picked.delete(id):picked.add(id);b.setAttribute('aria-pressed',picked.has(id));$('givebar').innerHTML=giveBar()}
+// 渡す前に中身をそのまま見せ、消したり直したりできるようにする
+function openGive(ids,back=''){const ms=ids.map(by).filter(Boolean).sort((a,b)=>a.created-b.created),d=$('dlg');if(!ms.length)return;cur=null;sel=null;d.dataset.back=back;
+  d.innerHTML=`<div class="top"><strong class="grow">Claudeに渡す</strong><button data-act="${back?'back':'close'}">やめる</button><button class="main" id="gocopy">コピーする</button></div><div class="in"><div><p>${ms.length}件のメモです。コピーして、Claudeのチャットに貼ってください。</p><p class="sub">貼った内容はClaudeのサービスに送られます。人の名前や、仕事で知った外に出せないことは、ここで消してください。元のメモは変わりません。${ms.some(m=>m.photos.length||m.audio.length)?'写真と録音は入りません。':''}</p><label for="gt">渡す内容</label><textarea id="gt" rows="16">${esc(GIVE+plain(ms))}</textarea></div></div>`;
+  if(!d.open)d.showModal();d.scrollTop=0;
+  $('gocopy').onclick=async()=>{if(!await copy($('gt').value,'コピーしました。Claudeのチャットに貼ってください'))return;giving=false;picked.clear();closeDlg()}}
+
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const KINDS=['似てる','つづき','変化','反対','原因と結果','具体例','そのほか'],TENSE={past:'過去のこと',now:'いま',future:'これから'};
 let memos=[],links=[],books=[],db,net={R:new Map(),pairs:[],topics:[]},tab='write',filter='all',query='',topic='',shots=[],audios=[],usedVoice=false,cur=null,sel=null,urls=[];
@@ -256,18 +309,18 @@ const D=(t,o)=>new Intl.DateTimeFormat('ja-JP',o).format(t);
 const day=t=>D(t,{year:'numeric',month:'long',day:'numeric',weekday:'short'}),clock=t=>D(t,{hour:'2-digit',minute:'2-digit'}),stamp=t=>D(t,{year:'numeric',month:'numeric',day:'numeric'})+' '+clock(t);
 const toastEl=$('toast');let tt;function toast(msg,label,fn){const e=toastEl,host=$('dlg').open?$('dlg'):document.body;host.append(e);e.textContent=msg;if(label){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{e.hidden=true;fn()};e.append(b)}e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,label?8000:3500)}
 const hl=(t,re)=>{if(!re)return esc(t);const m=t.match(re);return m&&m[0]?esc(t.slice(0,m.index))+'<mark>'+esc(m[0])+'</mark>'+esc(t.slice(m.index+m[0].length)):esc(t)};
-const memoBtn=(m,re,date)=>{const n=links.filter(l=>l.state==='ok'&&(l.a===m.id||l.b===m.id)).length;
-  return`<button class="memo" data-open="${esc(m.id)}"><span class="meta"><span>${date?stamp(m.created):clock(m.created)}</span><span>${TENSE[tenseOf(m)]}</span>${bookOf(m)?`<span>${esc(cite(m))}</span>`:''}${m.src.map(s=>`<span>${esc(s)}</span>`).join('')}${m.notes.length?`<b>メモ ${m.notes.length}</b>`:''}${n?`<b>つながり ${n}</b>`:''}${m.sample?'<span>見本</span>':''}</span><span class="body">${m.text?hl(m.text,re):'（文字なし）'}</span>${m.photos.map(p=>`<img class="thumb" alt="写真" data-blob="${esc(p)}">`).join('')}</button>`};
+const memoBtn=(m,re,date,give)=>{const n=links.filter(l=>l.state==='ok'&&(l.a===m.id||l.b===m.id)).length;
+  return`<button class="memo" ${give?`aria-pressed="${picked.has(m.id)}" data-give`:'data-open'}="${esc(m.id)}"><span class="meta"><span>${date?stamp(m.created):clock(m.created)}</span><span>${TENSE[tenseOf(m)]}</span>${bookOf(m)?`<span>${esc(cite(m))}</span>`:''}${m.src.map(s=>`<span>${esc(s)}</span>`).join('')}${m.notes.length?`<b>メモ ${m.notes.length}</b>`:''}${n?`<b>つながり ${n}</b>`:''}${m.sample?'<span>見本</span>':''}</span><span class="body">${m.text?hl(m.text,re):'（文字なし）'}</span>${m.photos.map(p=>`<img class="thumb" alt="写真" data-blob="${esc(p)}">`).join('')}</button>`};
 async function paint(root){for(const e of root.querySelectorAll('[data-blob]')){const b=await get('blobs',e.dataset.blob).catch(()=>0);if(!b||!e.isConnected)continue;const u=URL.createObjectURL(b.blob);urls.push(u);e.src=u}}
 const head=(t,s='')=>`<h2>${t}</h2>${s&&`<p class="sub">${s}</p>`}`;
 
 /* ---- 画面 ---- */
-function show(t){tab=t;pref.set('tab',t);document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));$('pad').hidden=t!=='write';$('page').className=t==='write'?'split':'wide';draw()}
+function show(t){if(giving){giving=false;picked.clear()}tab=t;pref.set('tab',t);document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));$('pad').hidden=t!=='write';$('page').className=t==='write'?'split':'wide';draw()}
 function draw(){if(!$('dlg').open){urls.forEach(URL.revokeObjectURL);urls=[]}const m=$('main');
-  if(tab==='write')drawList(m);else if(tab==='link')drawLinks(m);else if(tab==='book')drawBooks(m);else drawTrace(m);paint(m)}
+  if(tab==='write')drawList(m);else if(tab==='link')drawLinks(m);else if(tab==='book')drawBooks(m);else if(tab==='think')drawTrain(m);else drawTrace(m);paint(m)}
 const emptyHtml=`<div class="empty"><h2>まだメモがありません</h2><p class="sub">見本で、つながりやふりかえりの動きを試せます。あとでまとめて消せます。</p><button data-act="sample">見本を入れてみる</button></div>`;
 function listHtml(){const q=query.trim().toLowerCase(),re=q?rx(q):null,r=memos.filter(m=>(filter==='all'||tenseOf(m)===filter)&&(!q||[m.text,...m.notes.map(n=>n.text)].join('\n').toLowerCase().includes(q)));
-  let d='',h='';for(const m of r.slice(0,limit)){const x=day(m.created);if(x!==d)h+=`<p class="day">${d=x}</p>`;h+=memoBtn(m,re)}
+  let d='',h='';for(const m of r.slice(0,limit)){const x=day(m.created);if(x!==d)h+=`<p class="day">${d=x}</p>`;h+=memoBtn(m,re,0,giving)}
   return(h||'<p class="empty sub">あてはまるメモはありません</p>')+(r.length>limit?'<button data-act="more">もっと見る</button>':'')}
 /* ---- 今日の1枚 ---- */
 const today=()=>new Date().toLocaleDateString('sv');
@@ -283,7 +336,7 @@ function other(){const t=getToday();if(!t)return;let skip=[...(t.skip||[]),t.id]
 let limit=80;
 function drawList(m){if(!memos.length){m.innerHTML=emptyHtml;return}
   const last=pref.get('backup',0),un=memos.filter(x=>!x.sample&&x.updated>last).length;
-  m.innerHTML=`<div class="tools"><input id="q" type="search" placeholder="メモをさがす" aria-label="メモをさがす" value="${esc(query)}"><div class="seg">${Object.entries({all:'すべて',...TENSE}).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${v}</button>`).join('')}</div></div>${un>=20?`<p class="sub">${un}件がまだバックアップされていません。<button class="text" data-act="backup">書き出す</button></p>`:''}<div id="list">${listHtml()}</div>`;if(filter==='all'&&!query)m.insertAdjacentHTML('afterbegin',todayHtml());
+  m.innerHTML=`<div class="tools"><input id="q" type="search" placeholder="メモをさがす" aria-label="メモをさがす" value="${esc(query)}"><div class="seg">${Object.entries({all:'すべて',...TENSE}).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${v}</button>`).join('')}</div></div>${un>=20?`<p class="sub">${un}件がまだバックアップされていません。<button class="text" data-act="backup">書き出す</button></p>`:''}${giving?'':'<p><button data-act="givemode">選んでClaudeに渡す</button></p>'}<div id="list">${listHtml()}</div>${giving?`<div id="givebar" class="row">${giveBar()}</div>`:''}`;if(filter==='all'&&!query&&!giving)m.insertAdjacentHTML('afterbegin',todayHtml());
   $('q').oninput=e=>{query=e.target.value;limit=80;if($('today'))$('today').hidden=!!query;$('list').innerHTML=listHtml();paint($('list'))}}
 function pairHtml(p,ok){const[a,b]=[by(p.a),by(p.b)].sort((x,y)=>x.created-y.created),t=ok?null:p.shared[0]||'#'+p.themes[0],re=t&&topicRe(t),c=m=>`<button data-open="${esc(m.id)}"><span class="sub">${stamp(m.created)} ${esc(cite(m))}</span><span>${hl(snip(m.text,re,90)||'（写真・音声）',re)}</span></button>`;
   return`<div class="pair"><p class="why">${ok?esc(p.note||p.why||p.kind):esc(p.why)}</p><div class="two">${c(a)}${c(b)}</div><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button class="main" data-yes="${esc(p.key)}">つなげる</button><button data-no="${esc(p.key)}">ちがう</button>`}</div></div>`}
@@ -322,7 +375,7 @@ function openMemo(id){const m=by(id);if(!m)return;cur=id;sel=null;
   const li=(p,ok)=>{const o=oth(p),re=ok?null:topicRe(p.shared[0]||'#'+p.themes[0]);return`<div class="pair" style="padding:12px 0"><p><strong>${esc(ok?p.note||p.why||p.kind:p.why)}</strong></p><button class="memo" style="border:0;padding:0" data-open="${esc(o.id)}"><span class="sub">${stamp(o.created)}</span><br>${hl(snip(o.text,re,80)||'（写真・音声）',re)}</button><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button data-yes="${esc(p.key)}">つなげる</button><button class="text" data-no="${esc(p.key)}">ちがう</button>`}</div></div>`};
   const d=$('dlg');d.innerHTML=`<div class="top"><span class="grow sub">${day(m.created)} ${clock(m.created)}</span><button data-act="edit">直す</button><button data-act="del">消す</button><button data-act="close" class="main">閉じる</button></div><div class="in">
   <div><div id="full">${bodyHtml(m)}</div>${m.photos.map(p=>`<img class="photo" alt="元の写真" data-blob="${esc(p)}">`).join('')}${m.audio.map(p=>`<audio controls data-blob="${esc(p)}"></audio>`).join('')}
-  ${bookOf(m)?`<p><button class="text" data-book="${esc(m.book)}">${esc(cite(m))}</button></p>`:''}<div class="seg" role="group" aria-label="いつのことか">${Object.entries(TENSE).map(([k,v])=>`<button data-tense="${k}" aria-pressed="${tenseOf(m)===k}">${v}</button>`).join('')}</div></div>
+  ${bookOf(m)?`<p><button class="text" data-book="${esc(m.book)}">${esc(cite(m))}</button></p>`:''}<div class="seg" role="group" aria-label="いつのことか">${Object.entries(TENSE).map(([k,v])=>`<button data-tense="${k}" aria-pressed="${tenseOf(m)===k}">${v}</button>`).join('')}</div><p><button data-act="giveone">Claudeに渡す</button></p></div>
   <div><h3>つけ足したメモ</h3>${m.notes.map((n,i)=>`<div class="note" id="n-${esc(n.id)}"><p class="q">${i+1}　${stamp(n.created)}${n.quote?`　「${esc(n.quote)}」に${n.start<0?'（本文からなくなった言葉）':''}`:''}</p><p>${esc(n.text)}</p><button class="text" data-delnote="${esc(n.id)}">消す</button></div>`).join('')||'<p class="sub">本文の言葉をなぞって選ぶと、その言葉にメモをつけられます。</p>'}
   <label for="note" id="notefor" class="sub">全体にメモをつける</label><textarea id="note" rows="2"></textarea><div class="row"><button data-act="note">つけ足す</button><button class="text" data-act="unsel" id="unsel" hidden>全体につけるに戻す</button></div></div>
   <div><h3>つながり</h3>${mine.map(l=>li(l,1)).join('')}${sug.length?'<p class="sub">つながっていそう</p>'+sug.map(p=>li(p)).join(''):''}<div class="row"><button data-act="pick">自分でつなぐ</button><button data-reply="${esc(id)}">いま思うことを書く</button></div><div id="picker"></div></div>
@@ -464,7 +517,7 @@ async function backup(){const parts=[`{"app":"atama-memo","v":1,"memos":${JSON.s
 async function restore(f){try{const j=JSON.parse(await f.text());if(j.app!=='atama-memo')throw 0;const ms=j.memos.filter(m=>typeof m.id==='string'&&typeof m.text==='string'&&Number.isFinite(m.created)).filter(m=>!by(m.id)||by(m.id).updated<m.updated).map(m=>({tense:null,updated:m.created,...m,notes:m.notes||[],history:m.history||[],photos:m.photos||[],audio:m.audio||[],src:m.src||[]})),ls=(j.links||[]).filter(l=>!linkOf(l.a,l.b));
   await write('blobs',(j.blobs||[]).map(b=>({id:b.id,blob:unb64(b.data)})));await write('memos',ms);await write('links',ls);await write('books',(j.books||[]).filter(b=>typeof b.id==='string'&&typeof b.title==='string').filter(b=>!(books.find(x=>x.id===b.id)?.updated>=b.updated)));memos=await all('memos');links=await all('links');books=await all('books');drawPick();refresh();closeDlg();toast(`${ms.length}件を戻しました`)}catch(e){console.error(e);toast('このファイルからは戻せませんでした')}}
 const plain=ms=>ms.map(m=>`■ ${stamp(m.created)}（${TENSE[tenseOf(m)]}）${cite(m)}\n${m.text}${m.notes.map(n=>`\n　└ ${stamp(n.created)}${n.quote?`「${n.quote}」に`:''}：${n.text}`).join('')}`).join('\n\n');
-async function copy(t){try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;($('dlg').open?$('dlg'):document.body).append(a);a.select();document.execCommand('copy');a.remove()}toast('コピーしました')}
+async function copy(t,msg='コピーしました'){let ok=true;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;($('dlg').open?$('dlg'):document.body).append(a);a.select();ok=document.execCommand('copy');a.remove()}toast(ok?msg:'コピーできませんでした。文章を長押しして選び、コピーしてください');return ok}
 const ask='以下は私が思いついたときに書いたメモです。\n1. 関連しているメモの組と、「つまりこういうこと」と言える理由\n2. 考えが変わったところ、ずっと変わらないところ\n3. 次に考えるとよさそうな問い\nを、元のメモの言葉を引用しながら教えてください。推測は推測と書いてください。\n\n';
 
 /* ---- 見本 ---- */
@@ -477,7 +530,7 @@ async function remove(ids){const g=memos.filter(m=>ids.includes(m.id)),gl=links.
 
 /* ---- 操作 ---- */
 const redraw=()=>{refresh();cur&&openMemo(cur);draw()};
-const act={other,off(){pref.set('today',{d:today(),off:1});draw();toast('また明日')},noreply(){setReply(null)},sample,more(){limit+=80;draw();},backup,close:closeDlg,back(){openMemo($('dlg').dataset.back)},edit:editMemo,del:()=>remove([cur]),pick:picker,
+const act={trainsave:saveTrain,givemode:()=>setGiving(true),giveoff:()=>setGiving(false),give:()=>openGive(pickedIds()),giveone:()=>openGive([cur],cur),other,off(){pref.set('today',{d:today(),off:1});draw();toast('また明日')},noreply(){setReply(null)},sample,more(){limit+=80;draw();},backup,close:closeDlg,back(){openMemo($('dlg').dataset.back)},edit:editMemo,del:()=>remove([cur]),pick:picker,
   unsel(){sel=null;$('notefor').textContent='全体にメモをつける';$('unsel').hidden=true},
   async note(){const t=$('note').value.trim(),m=by(cur);if(!t){$('note').focus();return}m.notes.push({id:uid(),quote:sel?.quote||'',start:sel?sel.start:-1,text:t,created:Date.now()});m.updated=Date.now();await put('memos',m);const y=$('dlg').scrollTop;redraw();$('dlg').scrollTop=y},
   async saveedit(){const m=by(cur);await setText(m,$('et').value.trim());const d=new Date($('ed').value).getTime();if(Number.isFinite(d)&&Math.abs(d-m.created)>=6e4)m.created=d;m.book=$('eb').value||null;m.page=m.book?$('ep').value.trim():'';m.quote=!!m.book&&$('eq').checked;m.updated=Date.now();await put('memos',m);redraw()},
@@ -485,7 +538,7 @@ const act={other,off(){pref.set('today',{d:today(),off:1});draw();toast('また�
   ai:()=>copy(ask+plain(memos.slice(0,50).reverse())),aitopic:()=>copy(ask+plain(trailOf(topic)))};
 document.addEventListener('mousedown',e=>{if(e.target.id==='selbar')e.preventDefault()});
 document.addEventListener('click',async e=>{const b=e.target.closest('button,mark[data-n],g[data-open]');if(!b)return;const d=b.dataset;
-  if(b.id==='selbar')useSel();else if(d.tab)show(d.tab);else if(d.act)act[d.act]?.();else if(d.open)openMemo(d.open);
+  if(b.id==='selbar')useSel();else if(d.tab)show(d.tab);else if(d.act)act[d.act]?.();else if(d.open)openMemo(d.open);else if(d.give)togglePick(b);else if(d.train){trainState().mode=d.train;pref.set('train',train);draw()}
   else if(d.n&&getSelection().isCollapsed){document.querySelectorAll('.note.hit').forEach(x=>x.classList.remove('hit'));const n=$('n-'+d.n);n.classList.add('hit');n.scrollIntoView({block:'center'})}
   else if(d.filter){filter=d.filter;draw()}else if(d.topic){topic=d.topic;document.querySelectorAll('[data-topic]').forEach(x=>x.setAttribute('aria-pressed',x===b));drawTrail()}
   else if(d.tense){const m=by(cur);m.tense=d.tense;m.updated=Date.now();await put('memos',m);document.querySelectorAll('[data-tense]').forEach(x=>x.setAttribute('aria-pressed',x===b))}
@@ -503,6 +556,6 @@ addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==='lin
 (async()=>{draft.value=pref.get('draft','');keep();try{db=await openDb();memos=await all('memos');links=await all('links');books=await all('books')}catch(e){$('main').innerHTML='<div class="empty"><h2>保存場所を開けません</h2><p>プライベートモードをやめるか、ChromeかEdgeで開いてください。いまはメモを残せません。</p></div>';$('save').hidden=true;return}
   refresh();drawPick();const sh=new URLSearchParams(location.search),got=['title','text','url'].map(k=>sh.get(k)).filter(Boolean).join('\n');
   if(got)history.replaceState(null,'',location.pathname);
-  if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}if(location.protocol==='https:'&&navigator.serviceWorker)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+  const tq=got&&pickQuestion(got);if(tq&&tq!==got)await setTrainQuestion(tq);else if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}if(location.protocol==='https:'&&navigator.serviceWorker)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
 </script>
 </body></html>
