@@ -1,4 +1,4 @@
-const C='memo-1cc922f6ff',OCR='memo-ocr-9f1d55a4f4',F=['./','index.html','manifest.json','icon.png'];
+const C='memo-9c51cfe6c9',OCR='memo-ocr-9f1d55a4f4',KOT='memo-kotoba-b7ea780696',F=['./','index.html','manifest.json','icon.png'];
 self.oninstall=e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()));
-self.onactivate=e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==OCR&&x.startsWith('memo-')).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));
-self.onfetch=e=>{const q=e.request;if(q.method!=='GET')return;e.respondWith(caches.match(q,{ignoreSearch:true}).then(r=>r||fetch(q).then(n=>{if(n.ok&&new URL(q.url).pathname.includes('/ocr/')){const c=n.clone();e.waitUntil(caches.open(OCR).then(k=>k.put(q,c)).catch(()=>{}))}return n})))};
+self.onactivate=e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==OCR&&x!==KOT&&x.startsWith('memo-')).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));
+self.onfetch=e=>{const q=e.request;if(q.method!=='GET')return;e.respondWith(caches.match(q,{ignoreSearch:true}).then(r=>r||fetch(q).then(n=>{const p=new URL(q.url).pathname,s=p.includes('/ocr/')?OCR:p.includes('/kotoba/')?KOT:'';if(n.ok&&s){const c=n.clone();e.waitUntil(caches.open(s).then(k=>k.put(q,c)).catch(()=>{}))}return n})))};

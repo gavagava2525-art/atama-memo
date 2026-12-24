@@ -45,6 +45,8 @@ main{padding:22px max(16px,3vw) 90px}
 mark{background:var(--mark);color:inherit;padding:1px 0;border-radius:2px}
 .pair{border-top:1px solid var(--line);padding:18px 0;display:grid;gap:10px}
 .why{font-size:18px;font-weight:700;line-height:1.5}
+.flow{border-top:1px solid var(--line);padding:18px 0 22px;display:grid;gap:12px}.flow h3{font-size:19px}.flow .why{font-weight:400;font-size:16px;line-height:1.8}
+.flow ol{list-style:none;margin:0 0 0 6px;padding:0 0 0 16px;border-left:3px solid var(--red)}.flow li button{border:0;border-radius:0;text-align:left;width:100%;padding:8px 0;font-weight:400}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .two>button{text-align:left;background:var(--soft);border:0;padding:12px 14px;font-weight:400;display:flex;flex-direction:column;justify-content:flex-start}
 #map{width:100%;height:420px;display:block;background:var(--soft);border-radius:12px;margin:10px 0 24px;touch-action:pan-y}

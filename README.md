@@ -6,3 +6,5 @@
 - `src/` 元のコード。`npm install` のあと `node build.mjs` で `docs/`（公開版）と `dist/`（1ファイル版）を作り直します。
 
 写真の文字起こしは、PaddleOCR の PP-OCRv6 small（Apache License 2.0）を ONNX Runtime Web（MIT License）で動かしています。写真は端末の外に送りません。ライセンスは `licenses/`、モデルの変換方法は `ocr/convert.py` にあります。
+
+「つながり」の言葉の近さには、日本語単語ベクトル chiVe 1.3（Works Applications、Apache License 2.0）の上位語を縮めたものを使っています。作り方は `kotoba/convert.py` にあります。

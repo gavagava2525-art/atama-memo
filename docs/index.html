@@ -50,6 +50,8 @@ main{padding:22px max(16px,3vw) 90px}
 mark{background:var(--mark);color:inherit;padding:1px 0;border-radius:2px}
 .pair{border-top:1px solid var(--line);padding:18px 0;display:grid;gap:10px}
 .why{font-size:18px;font-weight:700;line-height:1.5}
+.flow{border-top:1px solid var(--line);padding:18px 0 22px;display:grid;gap:12px}.flow h3{font-size:19px}.flow .why{font-weight:400;font-size:16px;line-height:1.8}
+.flow ol{list-style:none;margin:0 0 0 6px;padding:0 0 0 16px;border-left:3px solid var(--red)}.flow li button{border:0;border-radius:0;text-align:left;width:100%;padding:8px 0;font-weight:400}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .two>button{text-align:left;background:var(--soft);border:0;padding:12px 14px;font-weight:400;display:flex;flex-direction:column;justify-content:flex-start}
 #map{width:100%;height:420px;display:block;background:var(--soft);border-radius:12px;margin:10px 0 24px;touch-action:pan-y}
@@ -229,6 +231,119 @@ async function lookupBook(p){let failed=false;const go=async f=>{try{return awai
   if(!r.length&&p.q)r=await go(()=>gBooks(p.q));
   return{list:r.map(b=>({...b,url:p.url})),failed}}
 
+// 深いつながり：文ごとに役割（悩み・うまくいった・望み…）を見分け、言葉の意味の近さで別々のメモをつなぐ
+let VEC=null;
+function loadVec(buf){const d=new DataView(buf),n=d.getUint32(0,true),dim=d.getUint32(4,true),l=d.getUint32(8,true),list=new TextDecoder().decode(new Uint8Array(buf,12,l)).split('\n'),ix=new Map(),stem=new Map();
+  list.forEach((w,i)=>{const k=w.toLowerCase();if(!ix.has(k))ix.set(k,i);const m=w.match(/^([一-龠々]+)[ぁ-ん]+$/);if(m&&!stem.has(m[1]))stem.set(m[1],i)});VEC={n,dim,ix,stem,Q:new Int8Array(buf,12+l,n*dim),memo:new Map()}}
+function vecOf(k,s){if(!VEC)return null;const c=VEC.memo;if(c.has(k))return c.get(k);let i=VEC.ix.get(k.length>1?k:s.toLowerCase())??(k===s?undefined:VEC.stem.get(k))??VEC.ix.get(s.toLowerCase())??VEC.ix.get(k)??VEC.stem.get(k),r=null;
+  if(i!==undefined){const v=new Float32Array(VEC.dim);let q=0;for(let j=0;j<VEC.dim;j++){v[j]=VEC.Q[i*VEC.dim+j];q+=v[j]*v[j]}q=Math.sqrt(q)||1;for(let j=0;j<VEC.dim;j++)v[j]/=q;r={v,w:.25+.75*Math.log(i+20)/Math.log(VEC.n)}}c.set(k,r);return r}
+const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+// どの話にも出てきて、つなぐ手がかりにならない言葉
+const WEAK=new Set('時間 必要 問題 場合 自分 気持 理由 毎回 今回 前回 一番 二つ 三つ 一つ 一日 全体 結果 関係 仕方 言葉 話 一人 意見 本 朝 夜 昼 週間 来週 今週 時 楽 早 書 読 話 入 決 残 進 続 終 始 増 減 足 取 切 上手 他人 普段 平日 週末 数字 原因'.split(' '));
+// 言葉がちがっても、同じことを考えているとわかる「考えの型」
+const IDEA={
+'続けること':/(?<!集中が)続[かけいくき]|三日坊主|習慣|毎日やる|くせにな/,'仕組みで変えること':/仕組み|環境|自動|意志|やる気|くっつけ|別の部屋|別の口座|決めておく|ルールに|セットに/,
+'準備すること':/準備|前もって|あらかじめ|下書き|書いておい|用意|練習/,'人前で話すこと':/人前|発表|プレゼン|会議で|会議の|スピーチ|余興|面接|言えな|言えた/,
+'はじめの一歩':/何から|始めれば|始められ|最初|小さく|とりかか|手をつけ|一歩/,'人に任せること':/任せ|自分でやって|抱え込|人に頼|頼れな|手伝って/,
+'ひらめき':/アイデア|アイディア|ひらめ|思いつ|浮か[ぶん]|発想/,'人と比べること':/比べ|うらやま|劣等感|あの人は|周りは/,'完璧にすること':/完璧|きっちり|100点|70点|こだわりす|細かいところ/,
+'後回しにすること':/後回し|先延ばし|ギリギリ|ぎりぎり|締め切り|締切|面倒|めんどう/,'伝えること':/伝え|説明|言い方|教え[るてた]|言葉にす|聞き方/,'選ぶこと':/迷[うっい]|選[ぶべん]|決められ|しぼ[るっり]|どっち/,
+'体と頭のつながり':/散歩|歩[くいき]|眠[れっる]|寝[たるて不]|夜更かし|早起き|運動|疲れ/,'断ること':/断[らりるれっ]|引き受け|頼まれ/,'失敗から学ぶこと':/失敗|間違え|やり直|反省|後悔/};
+const ROLE={
+bad:/できな|出来な|続かな|続けられな|進まな|言えな|わからな|分からな|眠れな|起きられな|足りな|覚えられな|うまくいかな|上手くいかな|しまう|しまった|ちゃう|ちゃった|忘れ(?:る|た|て)|困っ|困る|悩|(?:が|の?は)難し|ばかり(?:で|だ|し)/,
+good:/できた|出来た|言えた|書けた|眠れた|起きられた|続いた|続いて|捗っ|はかどっ|うまくいっ|上手くいっ|楽にな|楽だっ|減った|すっきり|スッキリ|よかった|良かった|自信がつ|ほめられ|褒められ|落ち着いた|見つかった|助かった|効いた|集中できる/,
+why:/せいで|せいだ|せいか|原因|から(?:だ|かも|、|。|$)|(?:ない|る|た|な)ので|足りな(?:い|か)|だから/,
+wish:/(?<![みいがめ重冷])たい(?![らしへ])|目標|つもり|しよう|ようにする|挑戦/,
+see:/かもしれない|かも|気がする|気づい|気付い|わかった|分かった|と思う|んだな|大事|つまり|結局|だと思|じゃなくて|ではなく|本当は/,
+ask:/[?？]|なぜ|どうして|どうすれば|だろう(?:か|。|$)|なんで/};
+const RN={bad:'引っかかり',good:'うまくいった',why:'わけ',wish:'やりたい',see:'気づき',ask:'問い',book:'本の言葉',say:'メモ'};
+const tokens=t=>[...[...words(t)].filter(([k])=>!WEAK.has(k)).map(([k,s])=>({k,s,...(vecOf(k,s)||{v:null,w:.7})})),...Object.keys(IDEA).filter(k=>IDEA[k].test(t)).map(k=>({k:'#'+k,s:k,v:null,w:1,idea:1}))];
+const SC=new Map();
+function sentences(m){const k=(VEC?1:0)+m.text+'\0'+m.notes.map(n=>n.text).join('\0')+m.quote,c=SC.get(m.id);if(c?.k===k)return c.v;const v=parse(m);SC.set(m.id,{k,v});return v}
+function parse(m){let lab='';const out=[];for(const line of m.text.split('\n')){const l=line.match(/^【([^】]*)】$/);if(l){lab=l[1];continue}
+  for(const t of line.split(/(?<=[。！？!?])/).map(x=>x.trim().replace(/^[・･●\-*]\s*/,'')).filter(x=>x.length>3)){const r=new Set(),mo=mood(t);
+    if(m.quote)r.add('book');else{for(const k in ROLE)if(ROLE[k].test(t))r.add(k);if(mo<0)r.add('bad');if(mo>0&&!r.has('wish'))r.add('good');if(r.has('good')&&!ROLE.bad.test(t))r.delete('bad');if(r.has('bad')&&r.has('good'))r.delete(mo<0||!ROLE.good.test(t)?'good':'bad');if(r.has('ask'))for(const k of['good','bad','see'])r.delete(k);
+      if(/^問い/.test(lab)){r.clear();r.add('ask')}else if(/^次/.test(lab))r.add('wish');else if(/原因|理由/.test(lab))r.add('why')}
+    const w=tokens(t);if(w.length)out.push({t,r,w})}}
+  for(const n of m.notes)if(n.text.length>3){const w=tokens(n.text);if(w.length)out.push({t:n.text,r:new Set(['see']),w})}
+  return out.slice(0,14)}
+// 2つの文の言葉どうしを突き合わせる。近い言葉の組も返して、理由の説明に使う
+function match(a,b){let best=null;const half=(A,B,keep)=>{let s=0,q=0;for(const x of A){let m=0,y=null;for(const z of B){const c=x.k===z.k?1:x.v&&z.v?dot(x.v,z.v)*(x.k.length<2||z.k.length<2?.85:1):0;if(c>m){m=c;y=z}}q+=x.w;if(m>=.42){s+=x.w*m;if(keep&&(!best||m*x.w>best.c))best={c:m*x.w,x,y,m}}}return s/q};
+  const p=half(a.w,b.w,1),q=half(b.w,a.w),n=Math.min(a.w.filter(x=>!x.idea).length,b.w.filter(x=>!x.idea).length);return{s:Math.sqrt(p*q)*(n<2?.75:1),best}}
+const cut=(t,n=26)=>{t=t.replace(/[。]$/,'');return t.length>n?t.slice(0,n)+'…':t};
+const bridge=b=>b.x.k===b.y.k?`「${b.x.idea?b.x.s:b.x.k.length>1?b.x.k:b.x.s}」`:`「${b.x.s}」と「${b.y.s}」`;
+function relate(a,b,A,B){ // a が古い
+  let top=null;const gap=b.created-a.created,add=(s,g,f)=>{const v=s*g;if(!top||v>top.v)top={v,s,...f()}};
+  for(const x of A)for(const y of B){const m=match(x,y);if(m.s<.2||!m.best)continue;const q=m.best,has=(r,t)=>x.r.has(r)&&y.r.has(t),same=q.x.k===q.y.k,lit=same&&!q.x.idea,X=`「${cut(x.t)}」`,Y=`「${cut(y.t)}」`,at={x:x.t,y:y.t,by:q};
+    if(has('bad','good')&&lit)add(m.s,1.5,()=>({...at,kind:'変化',why:`${X}だったのが、${Y}に変わってきてるかも`,ask:'何が変わったから、うまくいった？'}));
+    if(has('good','bad')&&lit)add(m.s,1.35,()=>({...at,kind:'変化',why:`${X}のに、いまは${Y}になってるかも`,ask:'うまくいっていたときと、何がちがう？'}));
+    if(has('bad','good')||has('good','bad')){const[u,w]=x.r.has('bad')?[X,Y]:[Y,X];add(m.s,1.35,()=>({...at,kind:'手がかり',why:`${u}の手がかりが、${w}にあるかも`,ask:'同じやり方は、こっちにも使える？'}))}
+    if(has('bad','book')||has('book','bad')){const[u,w]=x.r.has('bad')?[X,Y]:[Y,X];add(m.s,1.35,()=>({...at,kind:'手がかり',why:`${u}に、本の${w}が答えてるかも`,ask:'本のとおりだとしたら、まず何を変える？'}))}
+    if(has('ask','good')||has('ask','see')||has('ask','book')||has('good','ask')||has('see','ask')||has('book','ask')){const[u,w]=x.r.has('ask')?[X,Y]:[Y,X];add(m.s,1.4,()=>({...at,kind:'手がかり',why:`${u}という問いに、${w}が答えかけてるかも`,ask:'これで答えになってる？ 足りないのは何？'}))}
+    if(has('wish','bad')&&!x.r.has('bad')||has('bad','wish')&&!y.r.has('bad')){const[u,w]=x.r.has('wish')?[X,Y]:[Y,X];add(m.s,1.3,()=>({...at,kind:'壁',why:`${u}の前に、${w}が立ちはだかってるかも`,ask:'先に片づけるなら、どっち？'}))}
+    if(has('bad','bad')&&gap>10*DAY)add(m.s,1.25,()=>({...at,kind:'くり返し',why:`${span(gap)}あいて、また${bridge(q)}で引っかかってるかも`,ask:'2回に共通しているきっかけは？'}));
+    if(has('why','why')&&!same)add(m.s,1.25,()=>({...at,kind:'同じもと',why:`${X}と${Y}は、別の話に見えて、もとは同じかも`,ask:'ひとつ直すと、両方変わる？'}));
+    if(has('see','book')||has('book','see')||has('book','good')||has('good','book')){const[u,w]=x.r.has('book')?[Y,X]:[X,Y];add(m.s,1.2,()=>({...at,kind:'裏づけ',why:`自分で気づいた${u}を、本も${w}と言ってるかも`,ask:'本とちがうところは、どこ？'}))}
+    if(has('bad','see')||has('see','bad')){const[u,w]=x.r.has('bad')?[X,Y]:[Y,X];add(m.s,1.25,()=>({...at,kind:'手がかり',why:`${u}の手がかりが、${w}という気づきにあるかも`,ask:'気づいたことを、ここで試すとしたら？'}))}
+    if(has('bad','ask'))add(m.s,1.2,()=>({...at,kind:'つづき',why:`${X}という引っかかりが、${Y}という問いになってきてるかも`,ask:'この問いに、いま答えるとしたら？'}));
+    if((has('good','wish')||has('see','wish'))&&!y.r.has('bad'))add(m.s,1.15,()=>({...at,kind:'つづき',why:`${X}が、${Y}の土台になるかも`,ask:'前にうまくいったことを、どう生かす？'}));
+    if(has('good','good'))add(m.s,1.1,()=>({...at,kind:'同じもと',why:`うまくいくときは、いつも${bridge(q)}がからんでるかも`,ask:'自分がうまくいく条件を、ひとことで言うと？'}));
+    add(m.s,.9,()=>({...at,kind:'似てる',why:same?`どちらも${bridge(q)}の話かも`:`言葉はちがうけど、${bridge(q)}で近い話をしてるかも`,ask:'いっしょにすると、何が言える？'}))}
+  return top}
+const DEEPMAX=500;
+function deepen(net,memos,no=new Set()){
+  const ms=[...memos].sort((a,b)=>b.created-a.created).slice(0,DEEPMAX).filter(m=>m.text),S=new Map(ms.map(m=>[m.id,sentences(m)])),D=VEC?.dim||0;
+  const C=ms.map(m=>{const v=new Float32Array(D);for(const s of S.get(m.id))for(const w of s.w)if(w.v)for(let i=0;i<D;i++)v[i]+=w.v[i]*w.w;const n=Math.sqrt(dot(v,v))||1;return v.map(x=>x/n)}),I=ms.map(m=>[...new Set(S.get(m.id).flatMap(s=>s.w.filter(w=>w.idea).map(w=>w.k)))]);
+  const lex=new Map(net.pairs.map(p=>[p.key,p])),near=ms.map(()=>[]),cand=new Map();
+  ms.forEach((a,i)=>{for(let j=i+1;j<ms.length;j++){const c=dot(C[i],C[j])+(I[i].some(k=>I[j].includes(k))?.25:0);if(c>.3||lex.has(pairKey(a.id,ms[j].id))){near[i].push([c,j]);near[j].push([c,i])}}});
+  near.forEach((l,i)=>l.sort((x,y)=>y[0]-x[0]).slice(0,14).forEach(([,j])=>{const k=pairKey(ms[i].id,ms[j].id);if(!no.has(k))cand.set(k,[ms[i],ms[j]])}));
+  const out=[];for(const[key,[p,q]]of cand){const[a,b]=p.created<=q.created?[p,q]:[q,p],t=relate(a,b,S.get(a.id),S.get(b.id));if(!t||t.v<.3)continue;const o=lex.get(key);out.push({shared:[],themes:[],...o,key,a:a.id,b:b.id,s:t.v+(o?Math.min(.15,o.s*.3):0),deep:true,...t,s0:t.s})}
+  for(const p of net.pairs)if(no.has(p.key))continue;else if(!cand.has(p.key)||(!out.some(o=>o.key===p.key)&&p.shared.some(k=>k.length>1&&!WEAK.has(k))&&p.s>.12))out.push({...p,s:p.s*.6});
+  out.sort((x,y)=>y.s-x.s);const n=new Map(),pairs=out.filter(p=>{const x=n.get(p.a)||0,y=n.get(p.b)||0;if(x>=4||y>=4)return false;n.set(p.a,x+1);n.set(p.b,y+1);return true});
+  return{...net,pairs,flows:flows(ms,out,S)}}
+// 3件以上をまとめて、ひとつの考えの流れとして読む
+function flows(ms,E,S){const by=new Map(ms.map(m=>[m.id,m])),G=new Map();for(const e of E){if(e.s<.3||!e.deep)continue;for(const[x,y]of[[e.a,e.b],[e.b,e.a]]){if(!G.has(x))G.set(x,new Map());G.get(x).set(y,e)}}
+  const used=new Set(),out=[];for(const e of E){if(e.s<.38||!e.deep||used.has(e.a)||used.has(e.b))continue;const g=[e.a,e.b];
+    while(g.length<6){let b=null;for(const x of g)for(const[y]of G.get(x)||[]){if(g.includes(y)||used.has(y))continue;const l=g.map(z=>G.get(z)?.get(y)?.s||0),s=l.reduce((p,q)=>p+q,0)/g.length,mx=Math.max(...l);if((s>.18||g.length<3&&mx>.4)&&(!b||s>b.s))b={y,s}}if(!b)break;g.push(b.y)}
+    if(g.length<3)continue;g.forEach(x=>used.add(x));out.push(tell(g.map(x=>by.get(x)).sort((a,b)=>a.created-b.created),G,S));if(out.length>3)break}
+  // 話題がちがっても、同じ「考えの型」が3回以上出ていれば、またいで読む
+  for(const k of Object.keys(IDEA)){const g=ms.filter(m=>S.get(m.id).some(s=>s.w.some(w=>w.k==='#'+k))).slice(0,6);if(g.length<3||out.some(f=>g.filter(m=>f.ids.includes(m.id)).length>=g.length*.6))continue;const f=tell(g.reverse(),G,S,k);if(new Set(f.steps.map(s=>s.role)).size>1)out.push(f)}
+  return out.filter(f=>!out.some(g=>g!==f&&g.name===f.name&&(g.ids.length>f.ids.length||g.ids.length===f.ids.length&&g.key<f.key))).sort((a,b)=>b.pt-a.pt).slice(0,6)}
+const KEY=new Set(['仕組みで変えること','準備すること','はじめの一歩','体と頭のつながり','伝えること','人と比べること']);
+function tell(ms,G,S,idea){const cnt=new Map(),steps=ms.map(m=>{const near=ms.filter(o=>o!==m).map(o=>G.get(m.id)?.get(o.id)).filter(Boolean),L=S.get(m.id),sc=s=>near.reduce((n,e)=>n+((e.x===s.t||e.y===s.t)?e.s:0),0)+(s.r.size?.05:0)+(idea&&s.w.some(w=>w.s===idea&&w.idea)?9:0),s=[...L].sort((a,b)=>sc(b)-sc(a))[0]||{t:m.text,r:new Set()};
+      return{id:m.id,created:m.created,t:s.t,role:['book','ask','good','bad','wish','see','why'].find(r=>s.r.has(r))||'say'}});
+  for(const m of ms)for(const e of G.get(m.id)?.values()||[])if(e.by&&ms.some(o=>o.id===(e.a===m.id?e.b:e.a)))for(const w of[e.by.x,e.by.y])if(w.k.length>1)cnt.set(w.idea?w.s:w.k,(cnt.get(w.idea?w.s:w.k)||0)+e.s*(w.idea?1.3:1));
+  const names=[...cnt].sort((a,b)=>b[1]-a[1]).map(x=>x[0]),name=idea||(IDEA[names[0]]?names[0]:names.filter(n=>!IDEA[n]).slice(0,2).join('と'))||'ひとつの流れ',all=r=>steps.filter(s=>s.role===r),q=s=>`「${cut(s.t,32)}」`,bad=all('bad')[0],goods=all('good').slice(-2),good=goods.at(-1),book=all('book').at(-1),wish=all('wish').at(-1),see=all('see').at(-1),ask=all('ask').at(-1);
+  let tx=bad?`${q(bad)}で引っかかってた。`:ask?`${q(ask)}と考えてた。`:wish?`${q(wish)}と思ってた。`:'',end,q1;
+  if(good)tx+=`${tx?'でも':''}${goods.map(q).join('と')}のときは、うまくいってる。`;if(book)tx+=`本にも${q(book)}とあった。`;if(!good&&!book&&see)tx+=`${q(see)}とも書いてる。`;
+  const key=KEY.has(name);
+  if((bad||ask)&&good){end=key?`鍵は「${name}」かも。`:`${bad?'引っかかりをほどく':'問いに答える'}やり方を、もう自分で見つけてるのかも。`;q1=key?`いま困っていることに「${name}」を使うなら、どこから？`:'うまくいったときにあって、引っかかったときになかったものは？'}
+  else if(bad&&(book||see)){end='考えはもうあって、まだ試していないだけかも。';q1='いちばん小さく試すなら、何をする？'}
+  else if(bad&&wish){end=`${q(wish)}に進む前の壁になってるかも。`;q1='この壁は、なくすもの？ よけて通れるもの？'}
+  else if(good&&wish&&!tx.includes(q(wish))){end=`${q(wish)}にも、同じやり方が使えるかも。`;q1='うまくいった条件を、次も用意できる？'}
+  else if(all('bad').length>2){end=`${all('bad').length}回とも、同じところで引っかかってるかも。`;q1='毎回そこにあるものは、何？'}
+  else if(good){end=key?`うまくいくときは「${name}」がからんでるかも。`:'自分に合うやり方が見えてきてるかも。';q1='自分がうまくいく条件を、ひとことで言うと？'}
+  else{end='別々に書いたけど、ひとつの考えになりかけてるかも。';q1=`${steps.length}つを、ひとことでまとめると？`}
+  return{key:ms.map(m=>m.id).sort().join(),ids:ms.map(m=>m.id),name,steps,tx,end,ask:q1,pt:new Set(steps.map(s=>s.role)).size+steps.length*.4+(idea?0:.5)}}
+
+/* ---- Claudeに深く読んでもらい、答えをつながりとして戻す ---- */
+const deepAsk=(code,n)=>`以下は、私が別々のときに書いた${n}件のメモです。表面の言葉ではなく、奥でつながっている考えを見つけてください。
+1. 一見ちがう話なのに、根っこが同じもの（なぜそう言えるか、メモの言葉を引用して）
+2. あるメモの悩みに、別のメモがもう答えているもの
+3. 食いちがっているところと、両方が成り立つとしたら何が条件か
+4. 全体から見える、私の考え方のくせと、まだ自分で気づいていなそうなこと
+5. 次に考えるとよい問いをひとつ
+推測は推測と書いてください。無理につなげなくていいです。
+
+最後に、私のメモアプリに戻せるよう、見つけたつながりを次の形で1行ずつ書いてください（記号もそのまま）。
+回答コード: ${code}
+つながり: 1+3 | 手がかり | つまりどういうことか（60字以内） | 考える問い
+2つ目は「似てる・つづき・変化・反対・原因と結果・手がかり・壁・くり返し・裏づけ・同じもと」から選んでください。
+
+`;
+function readAnswer(t,asks){t=half(t).replace(/[*`]/g,'');const code=t.match(/回答コード\s*:\s*([a-z0-9]{4})/i)?.[1]?.toLowerCase(),a=code?asks.find(x=>x.code===code):asks.at(-1);if(!a)return{list:[],bad:'code'};const list=[];
+  for(const l of t.split('\n')){const m=l.match(/つながり\s*:\s*([\d\s+&,、と\[\]]+)\|(.+)/);if(!m)continue;const n=[...new Set((m[1].match(/\d+/g)||[]).map(Number))].filter(i=>i>0&&i<=a.ids.length),[kind='',why='',ask='']=m[2].split('|').map(x=>x.trim());if(!why)continue;for(let i=1;i<n.length;i++)list.push({a:a.ids[n[i-1]-1],b:a.ids[n[i]-1],kind,why:why.slice(0,200),ask:ask.slice(0,200)})}
+  return{list}}
+
 // 思考トレーニング：問いやズレを、順番に考えて1件のメモとして残す。選んだメモだけをAIに渡す
 const TRAIN={
 q:{name:'問いを考える',lead:'答えを調べる前に、まず自分の頭で考えます。',f:[
@@ -272,14 +387,14 @@ const giveBar=()=>{const n=pickedIds().length;return`<span class="grow">${n?n+'�
 function setGiving(on){giving=on;picked.clear();draw()}
 function togglePick(b){const id=b.dataset.give;picked.has(id)?picked.delete(id):picked.add(id);b.setAttribute('aria-pressed',picked.has(id));$('givebar').innerHTML=giveBar()}
 // 渡す前に中身をそのまま見せ、消したり直したりできるようにする
-function openGive(ids,back=''){const ms=ids.map(by).filter(Boolean).sort((a,b)=>a.created-b.created),d=$('dlg');if(!ms.length)return;cur=null;sel=null;d.dataset.back=back;
-  d.innerHTML=`<div class="top"><strong class="grow">Claudeに渡す</strong><button data-act="${back?'back':'close'}">やめる</button><button class="main" id="gocopy">コピーする</button></div><div class="in"><div><p>${ms.length}件のメモです。コピーして、Claudeのチャットに貼ってください。</p><p class="sub">貼った内容はClaudeのサービスに送られます。人の名前や、仕事で知った外に出せないことは、ここで消してください。元のメモは変わりません。${ms.some(m=>m.photos.length||m.audio.length)?'写真と録音は入りません。':''}</p><label for="gt">渡す内容</label><textarea id="gt" rows="16">${esc(GIVE+plain(ms))}</textarea></div></div>`;
+function openGive(ids,back='',deep=false){const ms=ids.map(by).filter(Boolean).sort((a,b)=>a.created-b.created),d=$('dlg'),code=Math.random().toString(36).slice(2,6).padEnd(4,'0');if(!ms.length)return;cur=null;sel=null;d.dataset.back=back;
+  d.innerHTML=`<div class="top"><strong class="grow">Claudeに渡す</strong><button data-act="${back?'back':'close'}">やめる</button><button class="main" id="gocopy">コピーする</button></div><div class="in"><div><p>${ms.length}件のメモです。コピーして、Claudeのチャットに貼ってください。${deep?'返ってきた答えは「つながり」の下に貼ると戻せます。':''}</p><p class="sub">貼った内容はClaudeのサービスに送られます。人の名前や、仕事で知った外に出せないことは、ここで消してください。元のメモは変わりません。${ms.some(m=>m.photos.length||m.audio.length)?'写真と録音は入りません。':''}</p><label for="gt">渡す内容</label><textarea id="gt" rows="16">${esc(deep?deepAsk(code,ms.length)+ms.map((m,i)=>`[${i+1}] ${plain([m])}`).join('\n\n'):GIVE+plain(ms))}</textarea></div></div>`;
   if(!d.open)d.showModal();d.scrollTop=0;
-  $('gocopy').onclick=async()=>{if(!await copy($('gt').value,'コピーしました。Claudeのチャットに貼ってください'))return;giving=false;picked.clear();closeDlg()}}
+  $('gocopy').onclick=async()=>{if(!await copy($('gt').value,'コピーしました。Claudeのチャットに貼ってください'))return;if(deep)pref.set('asks',[...pref.get('asks',[]),{code,ids:ms.map(m=>m.id)}].slice(-20));giving=false;picked.clear();closeDlg()}}
 
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-const KINDS=['似てる','つづき','変化','反対','原因と結果','具体例','そのほか'],TENSE={past:'過去のこと',now:'いま',future:'これから'};
-let memos=[],links=[],books=[],db,net={R:new Map(),pairs:[],topics:[]},tab='write',filter='all',query='',topic='',shots=[],audios=[],usedVoice=false,cur=null,sel=null,urls=[];
+const KINDS=['似てる','つづき','変化','反対','原因と結果','手がかり','壁','くり返し','裏づけ','同じもと','具体例','そのほか'],TENSE={past:'過去のこと',now:'いま',future:'これから'};
+let memos=[],links=[],books=[],db,net={R:new Map(),pairs:[],topics:[],flows:[]},tab='write',filter='all',query='',topic='',shots=[],audios=[],usedVoice=false,cur=null,sel=null,urls=[];
 const pref={get(k,d){try{return JSON.parse(localStorage.getItem('memo.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('memo.'+k,JSON.stringify(v))}catch{}}};
 
 /* ---- 保存 ---- */
@@ -289,12 +404,15 @@ const get=(s,id)=>new Promise((ok,ng)=>{const r=db.transaction(s).objectStore(s)
 const write=(s,puts,dels=[])=>new Promise((ok,ng)=>{const t=db.transaction(s,'readwrite'),o=t.objectStore(s);puts.forEach(x=>o.put(x));dels.forEach(x=>o.delete(x));t.oncomplete=()=>ok();t.onerror=t.onabort=()=>ng(t.error)});
 const put=(s,x)=>write(s,[x]).catch(e=>{toast('保存できませんでした。空き容量を確認してください');throw e});
 const by=id=>memos.find(m=>m.id===id);
-function refresh(){memos.sort((a,b)=>b.created-a.created);net=connect(memos)}
+function refresh(){memos.sort((a,b)=>b.created-a.created);net=deepen(connect(memos),memos,new Set(links.filter(l=>l.state==='no').map(l=>l.id)))}
 const bookOf=m=>m.book&&books.find(b=>b.id===m.book),STATE={read:'読んだ',now:'読んでる',want:'読みたい'},inBook=id=>memos.filter(m=>m.book===id);
 const cite=m=>{const b=bookOf(m);return b?`『${b.title}』${m.page?' p.'+m.page:''}${m.quote?'の言葉':''}`:''};
 const tenseOf=m=>m.tense||net.R.get(m.id)?.tense||'now';
 const linkOf=(a,b)=>links.find(l=>l.id===pairKey(a,b));
-const suggestions=()=>net.pairs.filter(p=>!linkOf(p.a,p.b));
+// Claudeの答えから読みこんだつながりを先に、そのあとに端末内で見つけたものを並べる
+const aiPairs=()=>pref.get('aipairs',[]).filter(p=>by(p.a)&&by(p.b)).map(p=>({...p,key:pairKey(p.a,p.b),shared:[],themes:[],ai:true}));
+const suggestions=()=>{const ai=aiPairs(),k=new Set(ai.map(p=>p.key));return[...ai,...net.pairs.filter(p=>!k.has(p.key))].filter(p=>!linkOf(p.a,p.b))};
+const markOf=(p,id)=>{const t=p.deep&&(id===p.a?p.x:p.y);return t?rx(t):p.shared[0]||p.themes[0]?topicRe(p.shared[0]||'#'+p.themes[0]):null};
 
 /* ---- 表示の道具 ---- */
 const D=(t,o)=>new Intl.DateTimeFormat('ja-JP',o).format(t);
@@ -330,15 +448,17 @@ function drawList(m){if(!memos.length){m.innerHTML=emptyHtml;return}
   const last=pref.get('backup',0),un=memos.filter(x=>!x.sample&&x.updated>last).length;
   m.innerHTML=`<div class="tools"><input id="q" type="search" placeholder="メモをさがす" aria-label="メモをさがす" value="${esc(query)}"><div class="seg">${Object.entries({all:'すべて',...TENSE}).map(([k,v])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${v}</button>`).join('')}</div></div>${un>=20?`<p class="sub">${un}件がまだバックアップされていません。<button class="text" data-act="backup">書き出す</button></p>`:''}${giving?'':'<p><button data-act="givemode">選んでClaudeに渡す</button></p>'}<div id="list">${listHtml()}</div>${giving?`<div id="givebar" class="row">${giveBar()}</div>`:''}`;if(filter==='all'&&!query&&!giving)m.insertAdjacentHTML('afterbegin',todayHtml());
   $('q').oninput=e=>{query=e.target.value;limit=80;if($('today'))$('today').hidden=!!query;$('list').innerHTML=listHtml();paint($('list'))}}
-function pairHtml(p,ok){const[a,b]=[by(p.a),by(p.b)].sort((x,y)=>x.created-y.created),t=ok?null:p.shared[0]||'#'+p.themes[0],re=t&&topicRe(t),c=m=>`<button data-open="${esc(m.id)}"><span class="sub">${stamp(m.created)} ${esc(cite(m))}</span><span>${hl(snip(m.text,re,90)||'（写真・音声）',re)}</span></button>`;
-  return`<div class="pair"><p class="why">${ok?esc(p.note||p.why||p.kind):esc(p.why)}</p><div class="two">${c(a)}${c(b)}</div><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button class="main" data-yes="${esc(p.key)}">つなげる</button><button data-no="${esc(p.key)}">ちがう</button>`}</div></div>`}
+function pairHtml(p,ok){const[a,b]=[by(p.a),by(p.b)].sort((x,y)=>x.created-y.created),c=m=>{const re=ok?null:markOf(p,m.id);return`<button data-open="${esc(m.id)}"><span class="sub">${stamp(m.created)} ${esc(cite(m))}</span><span>${hl(p.deep&&m.text.length<=140?m.text:snip(m.text,re,90)||'（写真・音声）',re)}</span></button>`};
+  return`<div class="pair"><p class="why">${ok?esc(p.note||p.why||p.kind):esc(p.why)}</p>${p.ask?`<p>${esc(p.ask)}</p>`:''}<div class="two">${c(a)}${c(b)}</div><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<span class="sub">${esc(p.kind)}${p.ai?'（Claudeの答えから）':''}</span><button class="main" data-yes="${esc(p.key)}">つなげる</button><button data-no="${esc(p.key)}">ちがう</button>`}</div></div>`}
 function drawLinks(m){if(memos.length<2){m.innerHTML=memos.length?head('つながり','メモが2件以上になると、つながりをさがします。'):emptyHtml;return}
   const s=suggestions(),ok=links.filter(l=>l.state==='ok'&&by(l.a)&&by(l.b)).sort((a,b)=>b.created-a.created);
-  m.innerHTML=`<section>${head('つながりの地図','赤い線は自分でつなげたもの、点線はつながっていそうなもの。')}<svg id="map" role="group" aria-label="つながりの地図"></svg></section>
-  <section>${head('つながっていそうなメモ',s.length?'同じ言葉や近いテーマからの推測です。':'')}${s.slice(0,12).map(p=>pairHtml(p)).join('')||'<p class="empty sub">いまは見つかっていません。メモが増えるとまたさがします。</p>'}</section>
+  const hide=new Set(pref.get('noflow',[])),fl=net.flows.filter(f=>!hide.has(f.key)&&f.ids.every(by));
+  m.innerHTML=`<section>${head('考えの流れ',fl.length?'別々のメモを、ひとつの話として読んでみたものです。推測なので、ちがうと思ったら消してください。':'')}${fl.map(flowHtml).join('')||'<p class="empty sub">近いことを書いたメモが3件以上になると、ひとつの流れとしてここに出ます。</p>'}</section><section>${head('つながりの地図','赤い線は自分でつなげたもの、点線はつながっていそうなもの。')}<svg id="map" role="group" aria-label="つながりの地図"></svg></section>
+  <section>${head('つながっていそうなメモ',s.length?'言葉の意味の近さと、悩み・気づき・うまくいったことの組み合わせからの推測です。':'')}${s.slice(0,12).map(p=>pairHtml(p)).join('')||'<p class="empty sub">いまは見つかっていません。メモが増えるとまたさがします。</p>'}</section>
   <section>${head('つなげたメモ')}${ok.map(l=>pairHtml(l,1)).join('')||'<p class="empty sub">まだありません。</p>'}</section>
-  <section>${head('もっと深く読み取りたいとき','メモを質問文つきでコピーします。ClaudeなどのAIに貼ると、意味まで読んだつながりを聞けます。貼った内容はそのAIに送られます。')}<p><button data-act="ai">最近の50件をコピー</button></p></section>`;
+  <section>${head('Claudeにもっと深く読んでもらう','渡すメモは、コピーする前に確認して消したり直したりできます。答えを下に貼ると、つながりとしてここに戻せます。')}<div class="row" style="margin:10px 0"><button data-act="ai">最近の30件を渡す</button><button data-act="givelist">メモを選んで渡す</button></div><label for="ans">Claudeの答え</label><textarea id="ans" rows="4" placeholder="答えを全部コピーして、ここに貼る"></textarea><p style="margin-top:8px"><button class="main" data-act="answer">つながりを読みこむ</button></p></section>`;
   drawMap(s,ok)}
+function flowHtml(f){return`<div class="flow"><h3>${esc(f.name)}</h3><p class="why">${esc(f.tx+f.end)}</p><ol>${f.steps.map(s=>`<li><button data-open="${esc(s.id)}"><span class="sub">${D(s.created,{year:'numeric',month:'numeric',day:'numeric'})}　${RN[s.role]}</span><br>${esc(cut(s.t,60))}</button></li>`).join('')}</ol><p><strong>${esc(f.ask)}</strong></p><div class="row"><button class="main" data-flow="${esc(f.key)}">この問いに答える</button><button data-flowai="${esc(f.key)}">Claudeに渡す</button><button class="text" data-noflow="${esc(f.key)}">ちがう</button></div></div>`}
 function drawMap(s,ok){const v=$('map'),W=v.clientWidth,H=420,E=[...ok.map(l=>({a:l.a,b:l.b,ok:1})),...s.slice(0,40).map(p=>({a:p.a,b:p.b}))],max=W<600?14:32,ids=[...new Set(E.flatMap(e=>[e.a,e.b]))].slice(0,max);
   const N=ids.map((id,i)=>({id,x:W/2+Math.cos(i*2.4)*(20+i*W/80),y:H/2+Math.sin(i*2.4)*(20+i*5)})),I=new Map(N.map(n=>[n.id,n])),L=E.filter(e=>I.has(e.a)&&I.has(e.b));
   if(!N.length){v.innerHTML=`<text x="${W/2}" y="${H/2}">つながりが見つかると、ここに出ます</text>`;return}
@@ -357,14 +477,14 @@ function drawTrail(){const e=$('trail');if(!topic){e.innerHTML='<p class="empty 
   const r=trailOf(topic),re=topicRe(topic),n={past:0,now:0,future:0};r.forEach(m=>n[tenseOf(m)]++);if(!r.length){e.innerHTML='<p class="empty sub">その言葉のメモはありません。</p>';return}
   const M={'-1':'しんどめ','0':'','1':'前向き'};let h='';r.forEach((m,i)=>{if(i){const g=m.created-r[i-1].created,a=net.R.get(r[i-1].id).mood,b=net.R.get(m.id).mood;h+=`<p class="gap">${g<DAY?'同じころ':span(g)+'後'}${a!==b&&a&&b?`　${M[a]} → ${M[b]}`:''}</p>`}
     h+=memoBtn(m,re,1)+m.notes.map(x=>`<div class="note"><p class="q">${stamp(x.created)}${x.quote?`　「${esc(x.quote)}」に`:''}</p><p>${esc(x.text)}</p></div>`).join('')});
-  e.innerHTML=`<p style="margin-top:18px"><strong>「${esc(topic.replace('#',''))}」は${r.length}件。</strong>${Object.keys(n).filter(k=>n[k]).map(k=>`${TENSE[k]} ${n[k]}`).join('、')}</p><div class="trail">${h}</div><div class="row" style="margin-top:14px"><button class="main" data-reply="${esc(r.at(-1).id)}">いま思うことを書く</button><button data-act="aitopic">この流れをAI用にコピー</button></div>`;paint(e)}
+  e.innerHTML=`<p style="margin-top:18px"><strong>「${esc(topic.replace('#',''))}」は${r.length}件。</strong>${Object.keys(n).filter(k=>n[k]).map(k=>`${TENSE[k]} ${n[k]}`).join('、')}</p><div class="trail">${h}</div><div class="row" style="margin-top:14px"><button class="main" data-reply="${esc(r.at(-1).id)}">いま思うことを書く</button><button data-act="aitopic">この流れをClaudeに渡す</button></div>`;paint(e)}
 
 /* ---- 1件のメモ ---- */
 function bodyHtml(m){const A=m.notes.filter(n=>n.quote&&n.start>=0),c=[...new Set([0,m.text.length,...A.flatMap(n=>[n.start,n.start+n.quote.length])])].sort((a,b)=>a-b);let h='';
   for(let i=0;i<c.length-1;i++){const s=esc(m.text.slice(c[i],c[i+1])),on=A.filter(n=>n.start<=c[i]&&n.start+n.quote.length>=c[i+1]),end=on.filter(n=>n.start+n.quote.length===c[i+1]).map(n=>m.notes.indexOf(n)+1);h+=on.length?`<mark data-n="${esc(on.at(-1).id)}"${end.length?` data-c="${end.join(',')}"`:''}>${s}</mark>`:s}return h}
 function openMemo(id){const m=by(id);if(!m)return;cur=id;sel=null;
   const mine=links.filter(l=>l.state==='ok'&&(l.a===id||l.b===id)&&by(l.a)&&by(l.b)),sug=suggestions().filter(p=>p.a===id||p.b===id).slice(0,4),oth=p=>by(p.a===id?p.b:p.a);
-  const li=(p,ok)=>{const o=oth(p),re=ok?null:topicRe(p.shared[0]||'#'+p.themes[0]);return`<div class="pair" style="padding:12px 0"><p><strong>${esc(ok?p.note||p.why||p.kind:p.why)}</strong></p><button class="memo" style="border:0;padding:0" data-open="${esc(o.id)}"><span class="sub">${stamp(o.created)}</span><br>${hl(snip(o.text,re,80)||'（写真・音声）',re)}</button><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button data-yes="${esc(p.key)}">つなげる</button><button class="text" data-no="${esc(p.key)}">ちがう</button>`}</div></div>`};
+  const li=(p,ok)=>{const o=oth(p),re=ok?null:markOf(p,o.id);return`<div class="pair" style="padding:12px 0"><p><strong>${esc(ok?p.note||p.why||p.kind:p.why)}</strong></p>${p.ask?`<p class="sub">${esc(p.ask)}</p>`:''}<button class="memo" style="border:0;padding:0" data-open="${esc(o.id)}"><span class="sub">${stamp(o.created)}</span><br>${hl(snip(o.text,re,80)||'（写真・音声）',re)}</button><div class="row">${ok?`<span class="sub">${esc(p.kind)}</span><button class="text" data-link="${esc(p.id)}">言葉を直す</button><button class="text" data-unlink="${esc(p.id)}">はずす</button>`:`<button data-yes="${esc(p.key)}">つなげる</button><button class="text" data-no="${esc(p.key)}">ちがう</button>`}</div></div>`};
   const d=$('dlg');d.innerHTML=`<div class="top"><span class="grow sub">${day(m.created)} ${clock(m.created)}</span><button data-act="edit">直す</button><button data-act="del">消す</button><button data-act="close" class="main">閉じる</button></div><div class="in">
   <div><div id="full">${bodyHtml(m)}</div>${m.photos.map(p=>`<img class="photo" alt="元の写真" data-blob="${esc(p)}">`).join('')}${m.audio.map(p=>`<audio controls data-blob="${esc(p)}"></audio>`).join('')}
   ${bookOf(m)?`<p><button class="text" data-book="${esc(m.book)}">${esc(cite(m))}</button></p>`:''}<div class="seg" role="group" aria-label="いつのことか">${Object.entries(TENSE).map(([k,v])=>`<button data-tense="${k}" aria-pressed="${tenseOf(m)===k}">${v}</button>`).join('')}</div><p><button data-act="giveone">Claudeに渡す</button></p></div>
@@ -377,8 +497,8 @@ function openMemo(id){const m=by(id);if(!m)return;cur=id;sel=null;
 function editMemo(){const m=by(cur),l=new Date(m.created-new Date(m.created).getTimezoneOffset()*6e4).toISOString().slice(0,16);
   $('dlg').innerHTML=`<div class="top"><span class="grow"><strong>メモを直す</strong></span><button data-open="${esc(m.id)}">やめる</button><button class="main" data-act="saveedit">保存</button></div><div class="in"><div><label for="et">本文</label><textarea id="et" rows="12">${esc(m.text)}</textarea><label for="ed">日時</label><input id="ed" type="datetime-local" value="${l}"><label for="eb">本</label><select id="eb">${bookOpts(m.book)}</select><label for="ep">ページ</label><input id="ep" inputmode="numeric" value="${esc(m.page||'')}"><label class="check"><input type="checkbox" id="eq"${m.quote?' checked':''}>本に書いてあった言葉</label><p class="sub">昔のノートを写したときは、書いた日に変えられます。直す前の文も残ります。</p></div>${m.photos.map(p=>`<img class="photo" alt="元の写真" data-blob="${esc(p)}">`).join('')}</div>`;paint($('dlg'))}
 async function setText(m,t){if(t===m.text)return;reanchor(m.notes,m.text,t);if(m.text)m.history.unshift({text:m.text,at:Date.now()});m.text=t}
-function linkForm(a,b,p){const id=pairKey(a,b),l=linkOf(a,b)||{id,a,b,kind:p?.kind||'似てる',why:p?.why||'',note:'',created:Date.now()},was=cur;cur=null;const x=by(a),y=by(b),d=$('dlg');
-  d.innerHTML=`<div class="top"><strong class="grow">どうつながってる？</strong><button data-act="${was?'back':'close'}">やめる</button><button class="main" id="oklink">つなげる</button></div><div class="in"><div class="two">${[x,y].map(m=>`<div><p class="sub">${stamp(m.created)}</p><p>${esc(m.text.slice(0,200))}</p></div>`).join('')}</div><div><label for="lk">つながりかた</label><select id="lk">${KINDS.map(k=>`<option${k===l.kind?' selected':''}>${k}</option>`).join('')}</select><label for="ln">つまり、こういうこと</label><textarea id="ln" rows="3" placeholder="${esc(l.why||'自分の言葉で')}">${esc(l.note||'')}</textarea><p class="sub">空のままでもつなげられます。</p></div></div>`;
+function linkForm(a,b,p){const id=pairKey(a,b),l=linkOf(a,b)||{id,a,b,kind:p?.kind||'似てる',why:p?.why||'',ask:p?.ask||'',note:'',created:Date.now()},was=cur;cur=null;const x=by(a),y=by(b),d=$('dlg');
+  d.innerHTML=`<div class="top"><strong class="grow">どうつながってる？</strong><button data-act="${was?'back':'close'}">やめる</button><button class="main" id="oklink">つなげる</button></div><div class="in"><div class="two">${[x,y].map(m=>`<div><p class="sub">${stamp(m.created)}</p><p>${esc(m.text.slice(0,200))}</p></div>`).join('')}</div><div><label for="lk">つながりかた</label><select id="lk">${KINDS.map(k=>`<option${k===l.kind||!KINDS.includes(l.kind)&&k==='そのほか'?' selected':''}>${k}</option>`).join('')}</select><label for="ln">つまり、こういうこと${l.ask?`<br><span class="sub">${esc(l.ask)}</span>`:''}</label><textarea id="ln" rows="3" placeholder="${esc(l.why||'自分の言葉で')}">${esc(l.note||'')}</textarea><p class="sub">空のままでもつなげられます。</p></div></div>`;
   d.dataset.back=was||'';if(!d.open)d.showModal();
   $('oklink').onclick=async()=>{Object.assign(l,{state:'ok',kind:$('lk').value,note:$('ln').value.trim()});links=links.filter(z=>z.id!==id);links.push(l);await put('links',l);was?openMemo(was):closeDlg();draw();toast('つなげました')}}
 function closeDlg(){const d=$('dlg');document.body.append(toastEl);d.close()}
@@ -427,7 +547,7 @@ function openBook(id){const b=books.find(x=>x.id===id);if(!b)return;cur=null;sel
   if(!d.open)d.showModal();d.scrollTop=0;paint(d)}
 async function delBook(id){const b=books.find(x=>x.id===id);books=books.filter(x=>x!==b);await write('books',[],[id]);closeDlg();drawPick();draw();toast('本を消しました。メモは残っています','元に戻す',async()=>{books.push(b);await put('books',b);drawPick();draw()})}
 
-const draft=$('draft');let replyTo=null;
+const draft=$('draft');let replyTo=null,replyMore=[];
 function keep(){pref.set('draft',draft.value);$('save').disabled=!(draft.value.trim()||shots.length||audios.length)}
 draft.oninput=()=>{keep()};
 async function save(){if($('save').disabled)return;await stopVoice();if(pickOpen&&$('bk').value==='new'&&!$('bt').value.trim()){toast('本の名前を入れてください');$('bt').focus();return}const text=draft.value.trim();if(!text&&!shots.length&&!audios.length)return;
@@ -436,18 +556,19 @@ async function save(){if($('save').disabled)return;await stopVoice();if(pickOpen
   const bl=[...shots,...audios].map(s=>({id:s.id,blob:s.blob}));$('save').disabled=true;
   try{if(bl.length)await write('blobs',bl);if(nb)await write('books',[nb]);await write('memos',[m])}catch(e){$('save').disabled=false;toast('保存できませんでした。入力はそのまま残しています');return}
   if(nb&&!books.includes(nb))books.push(nb);memos.push(m);draft.placeholder=PH;if(bid){drawPick(bid);$('bq').checked=false}shots.forEach(s=>s.memo=m.id);
+  for(const r of replyMore.filter(by)){const l={id:pairKey(r,m.id),a:r,b:m.id,state:'ok',kind:'つづき',why:'いくつかのメモから考えたこと',note:'',created:now};links.push(l);await put('links',l)}
   if(replyTo&&by(replyTo)){const l={id:pairKey(replyTo,m.id),a:replyTo,b:m.id,state:'ok',kind:'つづき',why:'前のメモに、いまの自分から',note:'',created:now};links.push(l);await put('links',l);const t=pref.get('today',null);if(t?.d===today()&&t.id===replyTo)pref.set('today',{...t,reply:m.id})}
   setReply(null);shots=[];audios=[];usedVoice=false;draft.value='';keep();drawShots();$('voice').textContent='';refresh();draw();
   const p=suggestions().find(p=>p.a===m.id||p.b===m.id);p?toast('残しました。つながりそうなメモがあります','見る',()=>openMemo(m.id)):toast('残しました');draft.focus();navigator.storage?.persist?.()}
 $('save').onclick=save;draft.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')save()};
-function reply(id){closeDlg();show('write');setReply(id);draft.focus()}
-function setReply(id){replyTo=id;const m=id&&by(id);$('reply').hidden=!m;$('replyto').textContent=m?`「${m.text.length>24?m.text.slice(0,24)+'…':m.text}」に、いま思うこと`:''}
+function reply(id,more=[],q=''){closeDlg();show('write');setReply(id,more,q);draft.focus()}
+function setReply(id,more=[],q=''){replyTo=id;replyMore=more;const m=id&&by(id);$('reply').hidden=!m;$('replyto').textContent=q||m&&more.length?q:m?`「${m.text.length>24?m.text.slice(0,24)+'…':m.text}」に、いま思うこと`:''}
 
 /* ---- 写真 → 文字（端末の中だけで処理） ---- */
 // 部品は、1ファイル版では埋め込みから、公開版では ocr/ から読む
-const PARTS=['engine.js','dict.txt','ort.wasm.gz','det.onnx.gz','rec.onnx.gz'],SIZE=16841756,OCR='memo-ocr-9f1d55a4f4';let eng=null,onProg=null;
-async function part(n,got){const e=$('d-'+n);let b;if(e)b=Uint8Array.from(atob(e.textContent.trim()),c=>c.charCodeAt(0));
-  else{const r=await fetch('ocr/'+n);if(!r.ok)throw Error(n+' '+r.status);const ch=[],rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);got(value.length)}b=new Blob(ch)}
+const PARTS=['engine.js','dict.txt','ort.wasm.gz','det.onnx.gz','rec.onnx.gz'],SIZE=16841756,OCR='memo-ocr-9f1d55a4f4',KOT='memo-kotoba-b7ea780696';let eng=null,onProg=null;
+async function part(n,got,dir='ocr/'){const e=$('d-'+n);let b;if(e)b=Uint8Array.from(atob(e.textContent.trim()),c=>c.charCodeAt(0));
+  else{const r=await fetch(dir+n);if(!r.ok)throw Error(n+' '+r.status);const ch=[],rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);got(value.length)}b=new Blob(ch)}
   const o=new Response(b);return n.endsWith('.gz')?new Response(o.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():o.text()}
 function engine(){return eng??=(async()=>{let n=0;const[js,dict,wasm,det,rec]=await Promise.all(PARTS.map(p=>part(p,x=>{n+=x;onProg?.('load',Math.min(1,n/SIZE))}))),w=new Worker(URL.createObjectURL(new Blob([js],{type:'text/javascript'}))),wait=new Map();let id=0;
   const call=(m,tr=[],pr)=>new Promise((ok,ng)=>{wait.set(++id,{ok,ng,pr});w.postMessage({...m,id},tr)}),fail=e=>{eng=null;w.terminate();wait.forEach(x=>x.ng(e));wait.clear()};
@@ -496,7 +617,7 @@ function stopVoice(){const v=voice;if(!v)return;return new Promise(ok=>{v.end=ok
 async function settings(){const st=pref.get('local','unknown'),net=pref.get('net',null);$('dlg').innerHTML=`<div class="top"><strong class="grow">設定</strong><button class="main" data-act="close">閉じる</button></div><div class="in">
   <div><h3>バックアップ</h3><p>メモはこのブラウザの中だけにあります。閲覧データを消すと一緒に消えるので、ときどき書き出してください。</p><div class="row"><button class="main" data-act="backup">バックアップを書き出す</button><button data-act="restore">バックアップから戻す</button></div><p class="sub">スマホとPCのメモは自動ではそろいません。移すときは、書き出したファイルをもう一方で「戻す」と合わさります。最後の書き出し：${pref.get('backup',0)?stamp(pref.get('backup',0)):'まだありません'}</p><p><button data-act="txt">文章だけ書き出す（テキスト）</button></p></div>
   <div><h3>声の入力</h3><p>${st==='available'?'端末の中だけで文字にします。':!SR?'このブラウザでは録音だけ使えます。':net===true?'ブラウザの音声認識を使います。':net===false?'録音だけ残します。':'まだ選んでいません。'}</p>${SR&&st!=='available'?'<p><button data-act="voice">選びなおす</button></p>':''}</div>
-  ${memos.some(m=>m.sample)?'<div><h3>見本</h3><p><button data-act="unsample">見本のメモを消す</button></p></div>':''}<div><p class="sub">${memos.length}件のメモ。写真の文字起こしには PaddleOCR（PP-OCRv6、Apache License 2.0）と ONNX Runtime（MIT License）を使っています。</p></div></div><input id="imp" type="file" accept=".json,application/json" hidden>`;$('dlg').showModal();$('imp').onchange=e=>e.target.files[0]&&restore(e.target.files[0])}
+  ${memos.some(m=>m.sample)?'<div><h3>見本</h3><p><button data-act="unsample">見本のメモを消す</button></p></div>':''}<div><p class="sub">${memos.length}件のメモ。言葉の近さは chiVe（Works Applications、Apache License 2.0）で調べています。写真の文字起こしには PaddleOCR（PP-OCRv6、Apache License 2.0）と ONNX Runtime（MIT License）を使っています。</p></div></div><input id="imp" type="file" accept=".json,application/json" hidden>`;$('dlg').showModal();$('imp').onchange=e=>e.target.files[0]&&restore(e.target.files[0])}
 $('openset').onclick=settings;
 const dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
 // スマホでは共有メニュー、PCではダウンロード
@@ -509,7 +630,6 @@ async function restore(f){try{const j=JSON.parse(await f.text());if(j.app!=='ata
   await write('blobs',(j.blobs||[]).map(b=>({id:b.id,blob:unb64(b.data)})));await write('memos',ms);await write('links',ls);await write('books',(j.books||[]).filter(b=>typeof b.id==='string'&&typeof b.title==='string').filter(b=>!(books.find(x=>x.id===b.id)?.updated>=b.updated)));memos=await all('memos');links=await all('links');books=await all('books');drawPick();refresh();closeDlg();toast(`${ms.length}件を戻しました`)}catch(e){console.error(e);toast('このファイルからは戻せませんでした')}}
 const plain=ms=>ms.map(m=>`■ ${stamp(m.created)}（${TENSE[tenseOf(m)]}）${cite(m)}\n${m.text}${m.notes.map(n=>`\n　└ ${stamp(n.created)}${n.quote?`「${n.quote}」に`:''}：${n.text}`).join('')}`).join('\n\n');
 async function copy(t,msg='コピーしました'){let ok=true;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;($('dlg').open?$('dlg'):document.body).append(a);a.select();ok=document.execCommand('copy');a.remove()}toast(ok?msg:'コピーできませんでした。文章を長押しして選び、コピーしてください');return ok}
-const ask='以下は私が思いついたときに書いたメモです。\n1. 関連しているメモの組と、「つまりこういうこと」と言える理由\n2. 考えが変わったところ、ずっと変わらないところ\n3. 次に考えるとよさそうな問い\nを、元のメモの言葉を引用しながら教えてください。推測は推測と書いてください。\n\n';
 
 /* ---- 見本 ---- */
 async function sample(){const now=Date.now(),mk=(d,h,text,notes=[])=>({id:uid(),text,created:new Date(now-d*DAY).setHours(h,12,0,0),updated:now,tense:null,photos:[],audio:[],src:[],history:[],sample:true,notes:notes.map(([q,t,dd])=>({id:uid(),quote:q,start:q?text.indexOf(q):-1,text:t,created:now-dd*DAY}))});
@@ -526,7 +646,9 @@ const act={trainsave:saveTrain,givemode:()=>setGiving(true),giveoff:()=>setGivin
   async note(){const t=$('note').value.trim(),m=by(cur);if(!t){$('note').focus();return}m.notes.push({id:uid(),quote:sel?.quote||'',start:sel?sel.start:-1,text:t,created:Date.now()});m.updated=Date.now();await put('memos',m);const y=$('dlg').scrollTop;redraw();$('dlg').scrollTop=y},
   async saveedit(){const m=by(cur);await setText(m,$('et').value.trim());const d=new Date($('ed').value).getTime();if(Number.isFinite(d)&&Math.abs(d-m.created)>=6e4)m.created=d;m.book=$('eb').value||null;m.page=m.book?$('ep').value.trim():'';m.quote=!!m.book&&$('eq').checked;m.updated=Date.now();await put('memos',m);redraw()},
   restore:()=>$('imp').click(),txt:()=>out(new Blob([plain([...memos].reverse())],{type:'text/plain;charset=utf-8'}),`あたまのメモ-${ymd()}.txt`),voice:async()=>askVoice(await localState()),unsample:async()=>{const g=books.filter(b=>b.sample&&!memos.some(m=>m.book===b.id&&!m.sample));books=books.filter(b=>!g.includes(b));await write('books',[],g.map(b=>b.id));drawPick();remove(memos.filter(m=>m.sample).map(m=>m.id))},
-  ai:()=>copy(ask+plain(memos.slice(0,50).reverse())),aitopic:()=>copy(ask+plain(trailOf(topic)))};
+  ai:()=>openGive(memos.filter(m=>m.text&&!m.sample).concat(memos.filter(m=>m.text&&m.sample)).slice(0,30).map(m=>m.id),'',true),aitopic:()=>openGive(trailOf(topic).slice(-30).map(m=>m.id),'',true),givelist(){show('write');setGiving(true)},
+  answer(){const t=$('ans').value;if(!t.trim()){$('ans').focus();return}const{list,bad}=readAnswer(t,pref.get('asks',[])),ok=list.filter(p=>by(p.a)&&by(p.b)&&!linkOf(p.a,p.b));if(!ok.length){toast(bad?'どのメモについての答えか、わかりませんでした。このアプリから渡した答えを貼ってください':list.length?'もうつなげたか、「ちがう」にしたものだけでした':'「つながり:」で始まる行が見つかりませんでした。答えを最後まで貼ってください');return}
+    const k=new Set(ok.map(p=>pairKey(p.a,p.b)));pref.set('aipairs',[...ok,...pref.get('aipairs',[]).filter(p=>!k.has(pairKey(p.a,p.b)))].slice(0,60));draw();toast(`${ok.length}件を読みこみました。「つながっていそうなメモ」で選べます`)}};
 document.addEventListener('mousedown',e=>{if(e.target.id==='selbar')e.preventDefault()});
 document.addEventListener('click',async e=>{const b=e.target.closest('button,mark[data-n],g[data-open]');if(!b)return;const d=b.dataset;
   if(b.id==='selbar')useSel();else if(d.tab)show(d.tab);else if(d.act)act[d.act]?.();else if(d.open)openMemo(d.open);else if(d.give)togglePick(b);else if(d.train){trainState().mode=d.train;pref.set('train',train);draw()}
@@ -534,8 +656,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,mar
   else if(d.filter){filter=d.filter;draw()}else if(d.topic){topic=d.topic;document.querySelectorAll('[data-topic]').forEach(x=>x.setAttribute('aria-pressed',x===b));drawTrail()}
   else if(d.tense){const m=by(cur);m.tense=d.tense;m.updated=Date.now();await put('memos',m);document.querySelectorAll('[data-tense]').forEach(x=>x.setAttribute('aria-pressed',x===b))}
   else if(d.delnote){const m=by(cur),i=m.notes.findIndex(n=>n.id===d.delnote),[n]=m.notes.splice(i,1);m.updated=Date.now();await put('memos',m);redraw();toast('メモを消しました','元に戻す',async()=>{m.notes.splice(i,0,n);await put('memos',m);redraw()})}
-  else if(d.yes){const p=net.pairs.find(p=>p.key===d.yes);linkForm(p.a,p.b,p)}
-  else if(d.no){const p=net.pairs.find(p=>p.key===d.no),l={id:p.key,a:p.a,b:p.b,state:'no',created:Date.now()};links.push(l);await put('links',l);redraw();toast('この組はもう出しません','元に戻す',async()=>{links=links.filter(x=>x!==l);await write('links',[],[l.id]);redraw()})}
+  else if(d.flow||d.flowai||d.noflow){const f=net.flows.find(f=>f.key===(d.flow||d.flowai||d.noflow));if(!f)return;if(d.flowai)openGive(f.ids,'',true);else if(d.flow)reply(f.ids.at(-1),f.ids.slice(0,-1),f.ask);else{pref.set('noflow',[...pref.get('noflow',[]),f.key].slice(-200));draw();toast('この流れはもう出しません','元に戻す',()=>{pref.set('noflow',pref.get('noflow',[]).filter(k=>k!==f.key));draw()})}}
+  else if(d.yes){const p=suggestions().find(p=>p.key===d.yes);linkForm(p.a,p.b,p)}
+  else if(d.no){const p=suggestions().find(p=>p.key===d.no),l={id:p.key,a:p.a,b:p.b,state:'no',created:Date.now()};links.push(l);await put('links',l);redraw();toast('この組はもう出しません','元に戻す',async()=>{links=links.filter(x=>x!==l);await write('links',[],[l.id]);redraw()})}
   else if(d.link){const l=links.find(l=>l.id===d.link);linkForm(l.a,l.b)}
   else if(d.unlink){const l=links.find(l=>l.id===d.unlink);links=links.filter(x=>x!==l);await write('links',[],[l.id]);redraw();toast('つながりをはずしました','元に戻す',async()=>{links.push(l);await put('links',l);redraw()})}
   else if(d.book)openBook(d.book);else if(d.writein)writeIn(d.writein,d.q);else if(d.delbook)delBook(d.delbook);else if(d.pick)linkForm(cur,d.pick);else if(d.reply)reply(d.reply);
@@ -547,7 +670,8 @@ addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==='lin
 (async()=>{draft.value=pref.get('draft','');keep();try{db=await openDb();memos=await all('memos');links=await all('links');books=await all('books')}catch(e){$('main').innerHTML='<div class="empty"><h2>保存場所を開けません</h2><p>プライベートモードをやめるか、ChromeかEdgeで開いてください。いまはメモを残せません。</p></div>';$('save').hidden=true;return}
   refresh();drawPick();const sh=new URLSearchParams(location.search),got=['title','text','url'].map(k=>sh.get(k)).filter(Boolean).join('\n');
   if(got)history.replaceState(null,'',location.pathname);
-  const tq=got&&pickQuestion(got);if(tq&&tq!==got)await setTrainQuestion(tq);else if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}if(location.protocol==='https:'&&navigator.serviceWorker){navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.ready.then(()=>setTimeout(async()=>{ // オフラインでも写真を読めるよう、部品を先に取っておく
-    if(navigator.connection?.saveData)return;try{const c=await caches.open(OCR);for(const p of PARTS)if(!await c.match('ocr/'+p))await c.add('ocr/'+p)}catch{}},4000))}})();
+  const tq=got&&pickQuestion(got);if(tq&&tq!==got)await setTrainQuestion(tq);else if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}
+  setTimeout(async()=>{try{loadVec(await part('kotoba.gz',()=>{},'kotoba/'));refresh();if(tab==='link'&&!$('dlg').open&&!$('ans')?.value)draw()}catch(e){console.warn('言葉のデータなしで動かします',e)}},300);if(location.protocol==='https:'&&navigator.serviceWorker){navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.ready.then(()=>setTimeout(async()=>{ // オフラインでも写真を読めるよう、部品を先に取っておく
+    if(navigator.connection?.saveData)return;try{const c=await caches.open(OCR);for(const p of PARTS)if(!await c.match('ocr/'+p))await c.add('ocr/'+p);const k=await caches.open(KOT);if(!await k.match('kotoba/kotoba.gz'))await k.add('kotoba/kotoba.gz')}catch{}},4000))}})();
 </script>
 </body></html>
