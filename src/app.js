@@ -165,28 +165,27 @@ function reply(id){closeDlg();show('write');setReply(id);draft.focus()}
 function setReply(id){replyTo=id;const m=id&&by(id);$('reply').hidden=!m;$('replyto').textContent=m?`「${m.text.length>24?m.text.slice(0,24)+'…':m.text}」に、いま思うこと`:''}
 
 /* ---- 写真 → 文字（端末の中だけで処理） ---- */
-const bytes=id=>Uint8Array.from(atob($(id).textContent.trim()),c=>c.charCodeAt(0)),ocr={};let onProg=null;
-async function worker(lang){return ocr[lang]??=(async()=>{
-  const core=await new Response(new Blob([bytes('d-core')]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),l=bytes('d-'+lang);
-  const src=URL.createObjectURL(new Blob([core,'\n;self.TesseractCore=TesseractCore;\n',$('d-worker').textContent.replaceAll('<\\/script','</script')],{type:'text/javascript'}));
-  return Tesseract.createWorker([{code:lang,data:l}],1,{workerPath:src,workerBlobURL:false,corePath:'builtin.js',cacheMethod:'none',logger:x=>{if(x.status==='recognizing text')onProg?.(x.progress)}})})().catch(e=>{delete ocr[lang];throw e})}
+// 部品は、1ファイル版では埋め込みから、公開版では ocr/ から読む
+const PARTS=['engine.js','dict.txt','ort.wasm.gz','det.onnx.gz','rec.onnx.gz'],SIZE=/*SIZE*/0,OCR='/*OCRV*/';let eng=null,onProg=null;
+async function part(n,got){const e=$('d-'+n);let b;if(e)b=Uint8Array.from(atob(e.textContent.trim()),c=>c.charCodeAt(0));
+  else{const r=await fetch('ocr/'+n);if(!r.ok)throw Error(n+' '+r.status);const ch=[],rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);got(value.length)}b=new Blob(ch)}
+  const o=new Response(b);return n.endsWith('.gz')?new Response(o.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():o.text()}
+function engine(){return eng??=(async()=>{let n=0;const[js,dict,wasm,det,rec]=await Promise.all(PARTS.map(p=>part(p,x=>{n+=x;onProg?.('load',Math.min(1,n/SIZE))}))),w=new Worker(URL.createObjectURL(new Blob([js],{type:'text/javascript'}))),wait=new Map();let id=0;
+  const call=(m,tr=[],pr)=>new Promise((ok,ng)=>{wait.set(++id,{ok,ng,pr});w.postMessage({...m,id},tr)}),fail=e=>{eng=null;w.terminate();wait.forEach(x=>x.ng(e));wait.clear()};
+  w.onmessage=({data:d})=>{const x=wait.get(d.id);if(!x)return;if('p'in d)return x.pr?.(d.p);wait.delete(d.id);d.err?x.ng(Error(d.err)):x.ok(d)};w.onerror=e=>fail(Error(e.message||'worker'));
+  await call({type:'init',wasm,det,rec,dict},[wasm,det,rec]).catch(e=>{fail(e);throw e});return call})().catch(e=>{eng=null;throw e})}
+const readPhoto=async(img,pr)=>(await engine())({type:'read',img},[],pr);
 function canvas(img,max){const s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c}
-function clean(img){ // 影やむらをならして、文字だけ濃くする
-  const c=canvas(img,2400),g=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height,s=document.createElement('canvas');s.width=Math.max(2,w>>5);s.height=Math.max(2,h>>5);const z=s.getContext('2d');z.imageSmoothingQuality='high';z.drawImage(c,0,0,s.width,s.height);
-  const f=document.createElement('canvas');f.width=w;f.height=h;const y=f.getContext('2d');y.drawImage(s,0,0,w,h);const A=g.getImageData(0,0,w,h),a=A.data,b=y.getImageData(0,0,w,h).data;let m=0;for(let i=0;i<b.length;i+=4)m+=b[i]*.3+b[i+1]*.59+b[i+2]*.11;const dark=m/(w*h)<100;
-  for(let i=0;i<a.length;i+=4){let v=a[i]*.3+a[i+1]*.59+a[i+2]*.11,k=b[i]*.3+b[i+1]*.59+b[i+2]*.11;if(dark){v=255-v;k=255-k}v=Math.min(255,v/Math.max(k,1)*235);a[i]=a[i+1]=a[i+2]=v}g.putImageData(A,0,0);return c}
-const J='ぁ-んァ-ヴー一-龠々、。「」！？・（）';
-const tidy=t=>t.replace(new RegExp(`([${J}])[ \\t]+(?=[${J}])`,'g'),'$1').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 let queue=Promise.resolve();
 async function addPhotos(files){for(const f of files){if(!f.type.startsWith('image/'))continue;let img;try{img=await createImageBitmap(f)}catch{toast('この画像は開けませんでした');continue}
-  const c=canvas(img,1800),blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),s={id:uid(),blob,img,url:URL.createObjectURL(blob),state:'wait',text:'',p:0};shots.push(s);readShot(s,'jpn')}keep()}
-function readShot(s,lang){s.state='wait';s.lang=lang;s.p=0;drawShots();queue=queue.then(async()=>{s.state='run';drawShots();try{
-    onProg=p=>{s.p=p;const e=$('p-'+s.id);if(e)e.value=p};const w=await worker(lang);await w.setParameters({tessedit_pageseg_mode:lang==='jpn_vert'?'5':'3',preserve_interword_spaces:'1'});
-    const{data}=await w.recognize(clean(s.img)),t=tidy(data.text);s.low=data.confidence<70;s.state=t?'done':'none';place(s,t)}
-  catch(e){console.error(e);s.state='err'}drawShots()})}
+  const c=canvas(img,1800),blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),s={id:uid(),blob,img,url:URL.createObjectURL(blob),state:'wait',text:'',p:0};shots.push(s);readShot(s)}keep()}
+function readShot(s){s.state='wait';s.p=0;drawShots();queue=queue.then(async()=>{s.state='run';drawShots();const pr=p=>{s.p=p;const e=$('p-'+s.id);if(e)e.value=p};try{
+    onProg=(_,p)=>{const e=$('l-'+s.id);if(e)e.textContent='はじめての準備中（一度だけ）';pr(p)};await engine();onProg=null;const e=$('l-'+s.id);if(e)e.textContent='文字を読み取り中';pr(0);
+    const d=await readPhoto(s.img,pr),t=d.text.trim();s.low=d.conf<.85;s.state=t?'done':'none';place(s,t);s.img.close?.()}
+  catch(e){console.error(e);s.state=navigator.onLine||$('d-engine.js')?'err':'off'}onProg=null;drawShots()})}
 async function place(s,t){const old=s.text;s.text=t;if(s.memo){const m=by(s.memo);if(!m||!t)return;await setText(m,old&&m.text.includes(old)?m.text.replace(old,()=>t):[m.text,t].filter(Boolean).join('\n'));m.updated=Date.now();await put('memos',m);refresh();draw();toast('写真の文字をメモに入れました');return}
   const v=voice?voice.base:draft.value,n=old&&v.includes(old)?v.replace(old,()=>t):[v.trimEnd(),t].filter(Boolean).join('\n');if(voice){voice.base=n;draft.value=n+voice.done}else draft.value=n;keep()}
-function drawShots(){$('shots').innerHTML=shots.map(s=>`<div><img alt="選んだ写真" src="${s.url}"><div class="grow">${s.state==='run'||s.state==='wait'?`<span>${s.state==='run'?'文字を読み取り中':'順番待ち'}</span><progress id="p-${s.id}" max="1" value="${s.p}"></progress>`:`<span>${{done:s.low?'読み取りました。まちがいが多そうなので見直してください':'読み取りました。上で直せます',none:'文字が見つかりませんでした',err:'読み取れませんでした'}[s.state]}</span><br><button class="text" data-re="${s.id}">${s.lang==='jpn'?'縦書きで読み直す':'横書きで読み直す'}</button>`}<button class="text" data-rm="${s.id}">写真をはずす</button></div></div>`).join('')}
+function drawShots(){$('shots').innerHTML=shots.map(s=>`<div><img alt="選んだ写真" src="${s.url}"><div class="grow">${s.state==='run'||s.state==='wait'?`<span id="l-${s.id}">${s.state==='run'?'文字を読み取り中':'順番待ち'}</span><progress id="p-${s.id}" max="1" value="${s.p}"></progress>`:`<span>${{done:s.low?'読み取りました。まちがいが多そうなので見直してください':'読み取りました。上で直せます',none:'文字が見つかりませんでした',err:'読み取れませんでした',off:'読み取りの準備がまだです。ネットにつないで、もう一度押してください'}[s.state]}</span><br>${s.state==='err'||s.state==='off'?`<button class="text" data-re="${s.id}">もう一度読む</button>`:''}`}<button class="text" data-rm="${s.id}">写真をはずす</button></div></div>`).join('')}
 $('pic').onclick=()=>$('file').click();$('file').onchange=e=>{addPhotos([...e.target.files]);e.target.value=''};
 document.addEventListener('paste',e=>{const f=[...e.clipboardData?.files||[]].filter(f=>f.type.startsWith('image/'));if(f.length&&tab==='write'&&!$('dlg').open){e.preventDefault();addPhotos(f)}});
 document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();if(tab==='write')addPhotos([...e.dataTransfer.files])});
@@ -218,7 +217,7 @@ function stopVoice(){const v=voice;if(!v)return;return new Promise(ok=>{v.end=ok
 async function settings(){const st=pref.get('local','unknown'),net=pref.get('net',null);$('dlg').innerHTML=`<div class="top"><strong class="grow">設定</strong><button class="main" data-act="close">閉じる</button></div><div class="in">
   <div><h3>バックアップ</h3><p>メモはこのブラウザの中だけにあります。閲覧データを消すと一緒に消えるので、ときどき書き出してください。</p><div class="row"><button class="main" data-act="backup">バックアップを書き出す</button><button data-act="restore">バックアップから戻す</button></div><p class="sub">スマホとPCのメモは自動ではそろいません。移すときは、書き出したファイルをもう一方で「戻す」と合わさります。最後の書き出し：${pref.get('backup',0)?stamp(pref.get('backup',0)):'まだありません'}</p><p><button data-act="txt">文章だけ書き出す（テキスト）</button></p></div>
   <div><h3>声の入力</h3><p>${st==='available'?'端末の中だけで文字にします。':!SR?'このブラウザでは録音だけ使えます。':net===true?'ブラウザの音声認識を使います。':net===false?'録音だけ残します。':'まだ選んでいません。'}</p>${SR&&st!=='available'?'<p><button data-act="voice">選びなおす</button></p>':''}</div>
-  ${memos.some(m=>m.sample)?'<div><h3>見本</h3><p><button data-act="unsample">見本のメモを消す</button></p></div>':''}<div><p class="sub">${memos.length}件のメモ。写真の文字起こしには Tesseract（Apache License 2.0）を使っています。</p></div></div><input id="imp" type="file" accept=".json,application/json" hidden>`;$('dlg').showModal();$('imp').onchange=e=>e.target.files[0]&&restore(e.target.files[0])}
+  ${memos.some(m=>m.sample)?'<div><h3>見本</h3><p><button data-act="unsample">見本のメモを消す</button></p></div>':''}<div><p class="sub">${memos.length}件のメモ。写真の文字起こしには PaddleOCR（PP-OCRv6、Apache License 2.0）と ONNX Runtime（MIT License）を使っています。</p></div></div><input id="imp" type="file" accept=".json,application/json" hidden>`;$('dlg').showModal();$('imp').onchange=e=>e.target.files[0]&&restore(e.target.files[0])}
 $('openset').onclick=settings;
 const dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
 // スマホでは共有メニュー、PCではダウンロード
@@ -261,7 +260,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,mar
   else if(d.link){const l=links.find(l=>l.id===d.link);linkForm(l.a,l.b)}
   else if(d.unlink){const l=links.find(l=>l.id===d.unlink);links=links.filter(x=>x!==l);await write('links',[],[l.id]);redraw();toast('つながりをはずしました','元に戻す',async()=>{links.push(l);await put('links',l);redraw()})}
   else if(d.book)openBook(d.book);else if(d.writein)writeIn(d.writein,d.q);else if(d.delbook)delBook(d.delbook);else if(d.pick)linkForm(cur,d.pick);else if(d.reply)reply(d.reply);
-  else if(d.re){const s=shots.find(s=>s.id===d.re);readShot(s,s.lang==='jpn'?'jpn_vert':'jpn')}
+  else if(d.re){const s=shots.find(s=>s.id===d.re);readShot(s)}
   else if(d.rm){shots=shots.filter(s=>s.id!==d.rm);drawShots();keep()}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('g[data-open]')){e.preventDefault();openMemo(e.target.dataset.open)}});
 let rz;document.addEventListener('visibilitychange',()=>{const t=pref.get('today',null);if(!document.hidden&&db&&tab==='write'&&!$('dlg').open&&!query&&t&&t.d!==today())draw()});
@@ -269,4 +268,5 @@ addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(tab==='lin
 (async()=>{draft.value=pref.get('draft','');keep();try{db=await openDb();memos=await all('memos');links=await all('links');books=await all('books')}catch(e){$('main').innerHTML='<div class="empty"><h2>保存場所を開けません</h2><p>プライベートモードをやめるか、ChromeかEdgeで開いてください。いまはメモを残せません。</p></div>';$('save').hidden=true;return}
   refresh();drawPick();const sh=new URLSearchParams(location.search),got=['title','text','url'].map(k=>sh.get(k)).filter(Boolean).join('\n');
   if(got)history.replaceState(null,'',location.pathname);
-  const tq=got&&pickQuestion(got);if(tq&&tq!==got)await setTrainQuestion(tq);else if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}if(location.protocol==='https:'&&navigator.serviceWorker)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+  const tq=got&&pickQuestion(got);if(tq&&tq!==got)await setTrainQuestion(tq);else if(/https?:\/\//.test(got)){show('book');$('fq').value=got.replace(/\n/g,' ');findBook(got)}else{show('write');if(got){draft.value=[draft.value.trimEnd(),got].filter(Boolean).join('\n');keep()}draft.focus()}if(location.protocol==='https:'&&navigator.serviceWorker){navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.ready.then(()=>setTimeout(async()=>{ // オフラインでも写真を読めるよう、部品を先に取っておく
+    if(navigator.connection?.saveData)return;try{const c=await caches.open(OCR);for(const p of PARTS)if(!await c.match('ocr/'+p))await c.add('ocr/'+p)}catch{}},4000))}})();
